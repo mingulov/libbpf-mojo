@@ -6,6 +6,8 @@ cmake_minimum_required(VERSION 4.2.3)
 project(libbpf_mojo C)
 
 set(LMB_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
+cmake_path(GET CMAKE_CURRENT_SOURCE_DIR PARENT_PATH LMB_SOURCE_ROOT)
+set(LMB_DEBUG_MAP "-fdebug-prefix-map=${LMB_SOURCE_ROOT}=.")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -26,18 +28,22 @@ endif()
 include(ExternalProject)
 set(LIBBPF_URL "https://github.com/libbpf/libbpf/archive/refs/tags/v1.7.0.tar.gz")
 set(LIBBPF_SHA256 "7ab5feffbf78557f626f2e3e3204788528394494715a30fc2070fcddc2051b7b")
+# Static objects link into our shared library, so they need -fPIC.
 set(LIBBPF_BUILD_FLAGS "-g -O2 -Werror -Wall -std=gnu89 -fPIC")
 if(LMB_SANITIZE)
   string(APPEND LIBBPF_BUILD_FLAGS " -fsanitize=address,undefined -fno-omit-frame-pointer")
+else()
+  # Make turns $$ into $; the recipe shell expands PWD in libbpf's src/.
+  string(APPEND LIBBPF_BUILD_FLAGS [=[ "-fdebug-prefix-map=$$PWD=./libbpf/src"]=])
 endif()
 ExternalProject_Add(libbpf_external
   URL ${LIBBPF_URL}
   URL_HASH SHA256=${LIBBPF_SHA256}
   CONFIGURE_COMMAND ""
-  # Static objects link into our shared library, so they need -fPIC.
+  # Ninja notices changed flags, but Make would reuse stale objects without -B.
   BUILD_COMMAND ${CMAKE_COMMAND} -E env
     "CFLAGS=${LIBBPF_BUILD_FLAGS}"
-    make -C <SOURCE_DIR>/src -j2
+    make -C <SOURCE_DIR>/src -B -j2
   INSTALL_COMMAND make -C <SOURCE_DIR>/src install PREFIX=<BINARY_DIR>/root
   BUILD_IN_SOURCE TRUE
 )
@@ -46,7 +52,7 @@ ExternalProject_Add_Step(libbpf_external normalize
   DEPENDEES install
   BYPRODUCTS <BINARY_DIR>/libbpf.a
 )
-ExternalProject_Get_Property(libbpf_external BINARY_DIR)
+ExternalProject_Get_Property(libbpf_external BINARY_DIR SOURCE_DIR)
 set(LIBBPF_ROOT ${BINARY_DIR}/root)
 set(LIBBPF_A ${BINARY_DIR}/libbpf.a)
 
@@ -180,12 +186,13 @@ add_custom_command(
   OUTPUT ${CMAKE_BINARY_DIR}/examples/probe.bpf.o
   COMMAND ${CMAKE_COMMAND} -E make_directory
     ${CMAKE_BINARY_DIR}/examples
-  COMMAND ${CLANG_EXE} --target=bpf -O2 -g -Wall
+  COMMAND ${CLANG_EXE} --target=bpf -O2 -g -Wall "${LMB_DEBUG_MAP}"
     -I${LIBBPF_ROOT}/include
     -I/usr/include/${CMAKE_SYSTEM_PROCESSOR}-linux-gnu
-    -I${LMB_ROOT}/examples/tracepoint
-    -c ${LMB_ROOT}/examples/tracepoint/probe.bpf.c
+    -Iexamples/tracepoint
+    -c examples/tracepoint/probe.bpf.c
     -o ${CMAKE_BINARY_DIR}/examples/probe.bpf.o
+  WORKING_DIRECTORY ${LMB_SOURCE_ROOT}
   DEPENDS ${LMB_ROOT}/examples/tracepoint/probe.bpf.c
     ${LMB_ROOT}/examples/tracepoint/event.h
   VERBATIM)
@@ -208,6 +215,15 @@ target_link_libraries(reference_consumer PRIVATE lmb_static)
 add_dependencies(reference_consumer libbpf_external)
 set_target_properties(reference_consumer PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/examples)
+
+# If C debug information is enabled, resolve the mapped paths from the
+# checkout root, not from the build directory CMake invokes Clang in.
+if(NOT LMB_SANITIZE)
+  foreach(target lmb lmb_static tracepoint_trigger reference_consumer)
+    target_compile_options(${target} PRIVATE "${LMB_DEBUG_MAP}"
+      "$<$<C_COMPILER_ID:Clang>:-fdebug-compilation-dir=.>")
+  endforeach()
+endif()
 
 enable_testing()
 function(lmb_test name)
@@ -339,6 +355,12 @@ add_test(NAME generic_testrun COMMAND test_generic_testrun
   ${CMAKE_BINARY_DIR}/fixtures/ring_test.bpf.o)
 set_tests_properties(generic_testrun PROPERTIES
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
+# The host seam checks the reader's exact bpf_map_info size and contents.
+# Use the same UAPI as libbpf for this source in both native and Mojo tests;
+# the system header can describe a different-sized struct.
+set_property(SOURCE ${LMB_ROOT}/tests/support/generic_events_host.c
+  PROPERTY INCLUDE_DIRECTORIES "${SOURCE_DIR}/include/uapi")
 
 # Finite host seams retain the actual pinned ring reader and callback.
 # Attachment is a forwarding/ownership seam, never a kernel attach claim.

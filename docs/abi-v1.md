@@ -356,9 +356,14 @@ to fit.
   fails, then reports the first teardown error.
 - `lmb_load` prepares every program in the object; no program executes
   until an explicit `lmb_attach`. A failed load leaves the session
-  unloaded and retryable; only loading an already-loaded session
-  reports `-EINVAL`. (The generic surface differs deliberately:
-  `object_load` latches on the first attempt and refuses retries.)
+  unloaded and retryable. After parsing and before native loading,
+  the configured ring name must resolve to a ring-buffer map.
+  A missing map reports `BRIDGE`/`-ENOENT`; a map of another
+  type reports `BRIDGE`/`-EINVAL`. Both failures release the
+  parsed object. An already-loaded session rejects a second load
+  with `BRIDGE`/`-EINVAL` and remains loaded. (The generic
+  surface differs deliberately: `object_load` latches on the
+  first attempt and refuses retries.)
   Map pin metadata in the object is disabled before loading: the
   bridge never creates, reuses, or leaves behind filesystem pins.
 - The dynamic library exports 34 `lmb_*` operations: the eleven v1

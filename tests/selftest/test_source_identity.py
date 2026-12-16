@@ -4,6 +4,7 @@
 
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import build_receipt
 import provenance
+
+qualification_source = runpy.run_path(
+    str(ROOT / "tools/qualification-results"))["source_identity"]
 
 
 def git(root, *args):
@@ -44,6 +48,8 @@ class SourceIdentity(unittest.TestCase):
                 self.assertEqual(sealed["mode"], "archive")
                 self.assertEqual(set(sealed["files"]), {"input.txt"})
                 self.assertEqual(build_receipt.git_sha(str(export)), "unknown")
+                self.assertEqual(qualification_source(export),
+                                 {"commit": "unknown", "dirty": True})
                 with self.assertRaises(SystemExit):
                     provenance.source_manifest(str(export), "git")
 
@@ -57,13 +63,19 @@ class SourceIdentity(unittest.TestCase):
             self.assertTrue((linked / ".git").is_file())
             for root in (parent, linked):
                 self.assertEqual(build_receipt.git_sha(str(root)), head)
+                self.assertEqual(qualification_source(root),
+                                 {"commit": head, "dirty": False})
                 self.assertEqual(provenance.source_manifest(str(root))["mode"], "git")
                 (root / "new.txt").write_text("dirty\n")
                 self.assertEqual(build_receipt.git_sha(str(root)), head + "-dirty")
+                self.assertEqual(qualification_source(root),
+                                 {"commit": head, "dirty": True})
             # A canonical path alias still names the actual checkout.
             alias = Path(tmp) / "alias"
             alias.symlink_to(parent, target_is_directory=True)
             self.assertEqual(build_receipt.git_sha(str(alias)), head + "-dirty")
+            self.assertEqual(qualification_source(alias),
+                             {"commit": head, "dirty": True})
 
     def test_archive_timestamp_is_stable_and_override_is_validated(self):
         with tempfile.TemporaryDirectory() as tmp:

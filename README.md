@@ -1,85 +1,89 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 # libbpf-mojo
 
-Small Mojo interface to libbpf, using one C compatibility layer and clang-built C eBPF objects.
+Use [libbpf](https://github.com/libbpf/libbpf) from Mojo on x86-64 Linux.
+Start with a compiled eBPF object. Mojo code can inspect its programs, manage
+its lifetime, work with maps and read ring-buffer events. A small C bridge
+calls libbpf. This independent project does not compile Mojo to eBPF.
+MojoBPF is a separate compiler, not a dependency. See its
+[v1.0.2 XDP counter example](https://github.com/mingulov/mojobpf/tree/v1.0.2/examples/xdp_counter).
 
-The initial scope is object loading, explicit attachment, bounded event batches, map access, errors, and owned cleanup. MemVeil is the first intended consumer. Application-specific probes, event meanings, correlation, and reporting belong to the application.
+**Published version:** [v0.2.2](https://github.com/mingulov/libbpf-mojo/releases/tag/v0.2.2).
+**This tree:** 0.3.0 in development. Its entry and return kernel probes are
+not in v0.2.2 and have no live qualification for this candidate.
+See the [changelog](CHANGELOG.md) and [support matrix](docs/support.md).
 
-Status: 0.3.0 development candidate implements ABI v1 (object loading, explicit attachment, bounded event batches, map access, errors, owned cleanup) plus the generic object/link/buffer interface (retained tracepoint and kprobe/kretprobe links, ring buffers, typed maps, XDP test-run, per-buffer stats snapshots) with importable Mojo wrappers. New attachment capabilities remain unqualified until exact-artifact live gates pass. MemVeil is the first consumer. This is not an upstream libbpf project or a Mojo-to-eBPF compiler.
+## Try it without root or a native build
 
-The additive generic object interface implements ringless ELF open,
-named pre-load program configuration, program metadata, retained views
-and deterministic ownership. Import `Object`, `ObjectOptions`,
-`ProgramView` and `MapView` from `libbpf_mojo.object`; the native contract
-is [generic ABI v1](docs/generic-abi-v1.md). Host ownership tests cover
-these operations; generic live loading and loaded map metadata still
-require target qualification. Native generic map lookup/update are
-implemented with checked ordinary/per-CPU extents, exact update flags,
-signed diagnostics and lookup copyback only on success. Guarded host
-tests exercise parsed BTF objects and the pinned libbpf wrappers without
-executing BPF syscalls. Optional retained-map delete and first/next-key calls
-preserve exact native errors, full delete flags and owned key results; only matching terminal kernel
-ENOENT becomes a typed end marker. Host scripts cover the new ABI and ownership
-boundary; successful kernel deletion/traversal remains unqualified.
-Native generic program test-run supports the
-initial XDP profile with independent packet/context spans, input snapshots
-and output copyback only after success and extent checks. Signed native
-failures preserve caller outputs and never trigger a retry. Typed Mojo
-byte/scalar map calls are in `libbpf_mojo.maps`; explicit test-run and its
-copyable result are in `libbpf_mojo.program`. They borrow the existing
-retained views and ship in the standalone package. See
-[maps and test-run](docs/maps-and-test-run.md) for signatures and buffer
-rules. Scripted Mojo tests and installed host consumers establish the
-language/ownership boundary; successful kernel map access and test-run
-remain unqualified. Native generic tracepoint links and ring consumers now implement the five
-remaining operations. Each child retains its object; the ring uses one
-copied 4,096-byte slot and returns at most one frame per poll. Guarded host
-tests exercise the actual pinned libbpf reader with controlled mappings,
-short-buffer retries and exact record conservation. Attachment tests prove
-forwarding and ownership through a test seam. Successful kernel attachment
-and event production still require live qualification. Move-only `Link` and
-`Buffer` owners are available through `libbpf_mojo.link` and
-`libbpf_mojo.buffer`, with optional-symbol preflight, copied poll results,
-and per-buffer stats snapshots.
-See [links and ring consumers](docs/links-and-ring.md) for their signatures,
-retention and installed-consumer boundaries.
+From this source tree, with [Pixi 0.83.0](docs/build.md#mojo-only-setup)
+on x86-64 Linux:
 
-## Build, test, and package
+```sh
+pixi run --frozen mojo run -I src examples/replay.mojo
+```
 
-Pinned Mojo 1.2.0 toolchain via pixi plus system C tooling;
-see `docs/build.md` and `toolchain.lock.json`.
+```text
+Bytes processed: 9007199254740993 -> 9007199254745089 (delta: 4096)
+```
 
-    ./tools/build                                    # everything
-    ./tools/test --help                              # list suites
-    ./tools/test native                              # C contracts
-    ./tools/test mojo                                # Mojo ownership
-    ./tools/test native --host-only                  # no kernel probes
-    ./tools/test mojo --host-only                    # no live-load case
-    ./tools/test package-consumer                    # tarball serves a consumer
-    LMB_TEST_CONTRACT_BUNDLE=/path/to/data ./tools/test contracts
-    ./tools/package                                  # release tarball + MANIFEST
+[The example](examples/replay.mojo) replays two synthetic counter readings
+above 2⁵³. It reuses one input buffer, then reads both values as exact
+`UInt64`s. This works because `decode_frame` validates the frame and copies
+the payload into an owned `Frame`. The application decides what the bytes mean.
 
-`docs/abi-v1.md` is the normative C boundary contract;
-`docs/ownership.md` states lifetimes, errors, and transport in
-prose; `docs/support.md` states the tested envelope;
-`docs/policy.md` states the evolution and support policy;
-`examples/tracepoint/` is a small real collection through the
-whole stack. `CONTRIBUTING.md` is the contributor
-workflow, `RELEASING.md` the release process,
-`SECURITY.md` the vulnerability route, and
-`CHANGELOG.md` the version history.
+Pixi fetches the locked Mojo 1.2.0 environment on first use. The example
+needs no libbpf installation, C build or kernel BPF access. You can also
+[run it against the v0.2.2 modules](docs/build.md#using-the-published-modules).
+
+## Choose an API
+
+- **Decode existing data:** import `decode_frame` from `libbpf_mojo`.
+  Pass a byte span, start offset and exact frame length, not buffer capacity.
+  The [eight-byte header](docs/abi-v1.md#batch-framing) precedes a
+  payload of 1–4,096 bytes.
+- **Inspect an object:** import `Object` from `libbpf_mojo.object`. With
+  the native bridge, `Object.open_with_lib` parses ELF bytes without a
+  kernel load. A `ProgramView` can read metadata before loading. Map
+  metadata requires a successful load. See [ownership](docs/ownership.md).
+- **Collect events:** `Session` from `libbpf_mojo` owns one ring and a
+  group of attachments. For independent lifetimes, use `Object` with
+  [links and ring consumers](docs/links-and-ring.md). Loading and attaching
+  are separate operations. The [tracepoint example](examples/tracepoint/README.md)
+  needs an isolated environment with collection privileges.
+
+One poll delivers at most one frame. If only 23 bytes are available for
+a 24-byte frame, the bridge writes nothing, reports the required size and
+holds the record. Retry with enough space to receive it exactly once.
+Other failures carry an operation, domain and signed code in `LmbError`.
+
+See [maps and test-run](docs/maps-and-test-run.md) for ordinary and per-CPU
+map operations and XDP test runs. The [session ABI](docs/abi-v1.md) and the
+[generic ABI](docs/generic-abi-v1.md) define the native contracts.
+
+## Build and test locally
+
+Install the [native prerequisites](docs/build.md#prerequisites) first.
+These commands build fixtures and run host checks without live collection:
+
+```sh
+./tools/build
+./tools/test native --host-only
+./tools/test mojo --host-only
+./tools/test package-consumer
+```
+
+Without `--host-only`, the native and Mojo suites include live cases.
+Host results do not qualify a kernel or a release artifact.
+See [contributing](CONTRIBUTING.md) for the other checks,
+[releasing](RELEASING.md) for packaging, and [policy](docs/policy.md)
+for compatibility. Report vulnerabilities [privately](SECURITY.md).
 
 ## Licensing
 
-First-party sources are Apache-2.0 WITH LLVM-exception by default
-(`LICENSE` plus `LICENSES/LLVM-exception.txt`; per-file
-`SPDX-License-Identifier` tags govern). eBPF-only sources
-(`examples/tracepoint/probe.bpf.c`,
-`tests/fixtures/bpf/ring_test.bpf.c`) are GPL-2.0-only and keep
-the kernel `SEC("license") = "GPL"` tag their helpers require;
-the wire header shared by BPF and userspace
-(`examples/tracepoint/event.h`) carries the default id, whose
-exception permits the GPLv2 combination in the built object.
-Third-party redistribution notices ship in release tarballs
-under `licenses/`, alongside the tarball's
-THIRD-PARTY-NOTICES.md.
+The default license is Apache-2.0 WITH LLVM-exception
+([license](LICENSE), [exception](LICENSES/LLVM-exception.txt)).
+Per-file SPDX identifiers govern. The tracepoint probe and the
+`ring_test.bpf.c` and `probe_lifecycle.bpf.c` test fixtures are
+[GPL-2.0-only](LICENSES/GPL-2.0-only.txt). The shared tracepoint
+wire header uses the default license. Release archives include
+third-party notices and license texts.

@@ -16,7 +16,6 @@ from libbpf_mojo._ffi import (
     OP_POLL,
     read_u16_le,
     read_u32_le,
-    read_u8_le,
 )
 from libbpf_mojo.error import EBADMSG, EINVAL, LmbError
 
@@ -100,7 +99,6 @@ def decode_frame(
             OP_POLL, DOMAIN_BRIDGE, EBADMSG,
             String("frame length mismatch"),
         )
-    var payload = List[UInt8]()
-    for i in range(Int(payload_len)):
-        payload.append(UInt8(read_u8_le(base, 8 + i)))
+    var payload_start = start + Int(FRAME_HEADER_SIZE)
+    var payload = List[UInt8](data[payload_start : start + need])
     return Frame(count, UInt16(version), UInt16(flags), payload^)

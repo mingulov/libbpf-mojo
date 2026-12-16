@@ -144,6 +144,10 @@ def main(argv=None):
             run(tree, "./tools/package", env=env, label=case + "-package")
             ball = tree / "dist/libbpf-mojo-0.3.0.tar.gz"
             first = ball.read_bytes()
+            # The unique export root must not survive in any member, including
+            # native DWARF and the example object's source-line metadata.
+            if os.fsencode(tree.resolve()) in gzip.decompress(first):
+                raise tp.Fail("runtime archive contains the local source root")
             tp.verify_manifest(str(ball), "0.3.0")
             previous_root = tp.ROOT
             tp.ROOT = str(tree)
