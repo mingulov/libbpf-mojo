@@ -94,8 +94,12 @@ elif mode.startswith("publish-"):
         sync = pathlib.Path(os.environ["LMB_TRANSACTION_SYNC"])
         if "after" in mode:
             original(*args, **kwargs)
-        sync.with_suffix(".ready").write_text(str(os.getpid()))
+        # Once .ready appears the parent can cancel us immediately.
+        # Flush the marker and finish writing the PID before exposing it.
+        pending = sync.with_suffix(".pending")
+        pending.write_text(str(os.getpid()))
         print("INJECTED " + mode, file=__import__('sys').stderr, flush=True)
+        original(pending, sync.with_suffix(".ready"))
         deadline = time.monotonic() + 5
         while not sync.with_suffix(".release").exists():
             if time.monotonic() > deadline:
