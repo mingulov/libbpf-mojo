@@ -3,6 +3,8 @@
 """Keep validation separate from distribution without running a hosted job."""
 
 from pathlib import Path
+import json
+import os
 import re
 import subprocess
 import tempfile
@@ -35,6 +37,97 @@ class ReleaseScope(unittest.TestCase):
                 for checkout in checkouts:
                     step_body = checkout.split("\n      - ", 1)[0]
                     self.assertIn("persist-credentials: false", step_body)
+
+    def test_kernel_jobs_admit_only_known_sources_before_checkout(self):
+        for name in ("package.yml", "privileged.yml"):
+            with self.subTest(workflow=name), tempfile.TemporaryDirectory() as work:
+                text = (WORKFLOWS / name).read_text()
+                self.assertIn("\n  pull_request:\n    types: [opened, reopened, synchronize]\n", text)
+                self.assertNotIn("pull_request_target", text)
+                self.assertNotIn("secrets.", text)
+                self.assertNotIn("continue-on-error", text)
+                self.assertIn("runs-on: ubuntu-26.04", text)
+                self.assertIn("steps:\n      - name: Select a trusted commit", text)
+                gate = step(text, "Select a trusted commit").split("\n      - uses:", 1)[0]
+                self.assertIn("id: source", gate)
+                self.assertIn("BASE_ID: ${{ github.event.repository.id }}", gate)
+                self.assertIn("HEAD_ID: ${{ github.event.pull_request.head.repo.id }}", gate)
+                self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", gate)
+                self.assertIn("ref: ${{ steps.source.outputs.sha }}", text)
+                self.assertIn('git rev-parse HEAD', step(text, "Check the selected commit"))
+                command = textwrap.dedent(gate.split("run: |\n", 1)[1])
+                output = Path(work) / "output"
+                summary = Path(work) / "summary"
+                for event, base, repo, sha, expected in (
+                    ("pull_request", "12", "12", "a" * 40, "a" * 40),
+                    ("push", "12", "", "", "b" * 40),
+                    ("workflow_dispatch", "12", "", "",
+                     "b" * 40 if name == "privileged.yml" else None),
+                    ("pull_request", "12", "13", "a" * 40, None),
+                    ("pull_request", "", "", "a" * 40, None),
+                    ("pull_request", "12", "", "a" * 40, None),
+                    ("pull_request", "12", "12", "", None),
+                    ("pull_request", "12", "12", "main", None),
+                    ("pull_request_target", "12", "12", "a" * 40, None),
+                ):
+                    output.write_text("")
+                    summary.write_text("")
+                    result = subprocess.run(
+                        ["bash", "-euc", command], cwd=work, capture_output=True,
+                        env=dict(GITHUB_EVENT_NAME=event, BASE_ID=base,
+                                 HEAD_ID=repo, HEAD_SHA=sha, GITHUB_SHA="b" * 40,
+                                 GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)),
+                    )
+                    if expected:
+                        self.assertEqual(result.returncode, 0)
+                        self.assertEqual(output.read_text(), f"sha={expected}\n")
+                        self.assertIn(expected, summary.read_text())
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(output.read_text(), "")
+                        self.assertIn("NOT RUN", summary.read_text())
+
+    def test_privileged_receipt_must_be_complete_and_match_the_checkout(self):
+        text = (WORKFLOWS / "privileged.yml").read_text()
+        live = step(text, "Required live-suite results")
+        self.assertIn('sudo -n python3 ./tools/qualification-results '
+                      '"$RUNNER_TEMP/qualification" live-tracepoint cleanup', live)
+        checked = step(text, "Verify tested source and live results")
+        self.assertIn("EXPECTED: ${{ steps.source.outputs.sha }}", checked)
+        upload = step(text, "Upload native status receipts")
+        self.assertIn("if: always() && (steps.live.outcome == 'success' || "
+                      "steps.live.outcome == 'failure')", upload)
+        self.assertEqual(re.findall(r"^            (.+)$", upload, re.M),
+                         ["${{ runner.temp }}/qualification/" + name for name in
+                          ("results.json", "live-tracepoint.log", "cleanup.log")])
+        self.assertIn("if-no-files-found: error", upload)
+        lane = dict(native_exit=0, status="PASS", timed_out=False, timeout_seconds=1800,
+                    cleanup=None, leaked_processes=False, raw_log_sha256="a" * 64)
+        suites = ["live-tracepoint", "cleanup"]
+        sha = "b" * 40
+        doc = dict(schema="qualification-results/2", status="PASS", kernel="fixture",
+                   required=suites, command=dict(tool="tools/qualification-results", suites=suites),
+                   source=dict(commit=sha, dirty=False), toolchain={"compiler": "fixture"},
+                   build=dict(present=True, git=sha, sources_digest="c" * 64,
+                              artifacts={"fixture": "d" * 64}),
+                   lanes=[dict(lane, suite=s) for s in suites])
+        script = textwrap.dedent(checked.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / "qualification"
+            folder.mkdir()
+            for edit in ({}, {"source": dict(commit=sha, dirty=True)},
+                         {"source": dict(commit="0" * 40, dirty=False)},
+                         {"build": dict(doc["build"], git="0" * 40)},
+                         {"lanes": doc["lanes"][:1]},
+                         {"lanes": doc["lanes"][::-1]},
+                         {"lanes": [dict(row, native_exit=77) for row in doc["lanes"]]},
+                         {"lanes": [dict(row, timed_out=True) for row in doc["lanes"]]}):
+                (folder / "results.json").write_text(json.dumps({**doc, **edit}))
+                result = subprocess.run(
+                    ["bash", "-euc", script], cwd=ROOT, capture_output=True,
+                    env=dict(os.environ, EXPECTED=sha, RUNNER_TEMP=work),
+                )
+                self.assertEqual(result.returncode == 0, not edit, result.stderr)
 
     def test_only_tag_pushes_can_attest_or_publish(self):
         text = (WORKFLOWS / "release.yml").read_text()
