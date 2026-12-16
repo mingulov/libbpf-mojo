@@ -119,6 +119,91 @@ V1_SYMBOLS = (
 ).split()
 
 
+class MojoScope(unittest.TestCase):
+    def run_mojo(self, output, status=0, omit=None):
+        """Exercise the actual runner with a synthetic compiler. No native build."""
+        with tempfile.TemporaryDirectory(prefix="Mojo scope ") as tmp:
+            root = Path(tmp).resolve()
+            (root / "tools").mkdir()
+            (root / "build/fixtures").mkdir(parents=True)
+            (root / "tests/mojo/compile_pass").mkdir(parents=True)
+            (root / "tests/mojo/compile_fail").mkdir()
+            for name in ("test", "mojo_summary.py", "compile_fail_diagnostics.py"):
+                shutil.copy(ROOT / "tools" / name, root / "tools")
+            for name in ("libbpf_mojo.so.1", "fixtures/ring_test.bpf.o",
+                         "liblmb_testfake.so", "liblmb_stub.so", "liblmb_generic_testfake.so",
+                         "liblmb_generic_objectonly.so", "liblmb_host_guard.so"):
+                (root / "build" / name).touch()
+            for variant in ("testfake", "no_events", "no_attach", "no_link_close",
+                            "no_buffer_open", "no_buffer_poll", "no_buffer_close", "no_buffer_stats"):
+                (root / "build" / f"liblmb_events_{variant}.so").touch()
+            case = root / "tests/mojo/test_synthetic.mojo"
+            if omit != "suite":
+                case.write_text(output.replace("CASE", str(case)))
+            if omit != "compile_pass":
+                # Standalone programs are not TestSuites. Silence is valid.
+                (case.parent / "compile_pass/silent.mojo").touch()
+            if omit != "compile_fail":
+                (case.parent / "compile_fail/invalid.mojo").write_text("# CHECK: invalid case\n")
+            pixi = root / "pixi"
+            pixi.write_text("""#!/bin/sh
+for arg do
+    case "$arg" in
+      */compile_fail/*) echo "$arg:1:1: error: invalid case"; echo "broken("; echo "^"; exit 1 ;;
+      */compile_pass/*) exit 0 ;;
+    esac
+done
+cat "$arg"
+exit "$CODE"
+""")
+            pixi.chmod(0o755)
+            return subprocess.run(
+                [str(root / "tools/test"), "mojo"], cwd=root,
+                env={"PATH": os.environ["PATH"], "PIXI_BIN": str(pixi), "CODE": str(status)},
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
+
+    OK = ("NOT_RUN intended.kernel-case\nRunning 2 tests for CASE \n"
+          "    PASS [ 0.001 ] test_one\n    PASS [ 0.002 ] test_two\n"
+          "--------\nSummary [ 0.004 ] 2 tests run: 2 passed , 0 failed , 0 skipped \n"
+          "NOT_RUN another.kernel-case\n")
+
+    def test_selected_tests_and_silent_compile_pass(self):
+        proc = self.run_mojo(self.OK)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("test: mojo suite passed", proc.stdout)
+
+    def test_unrelated_diagnostic_text_does_not_count_as_report(self):
+        proc = self.run_mojo("Running a setup check\nSummary follows\n" + self.OK +
+                             "PASS through text\n")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_incomplete_mojo_result_is_not_success(self):
+        skipped = self.OK.replace("PASS [ 0.002", "SKIP [ 0.002")
+        skipped = skipped.replace("2 passed", "1 passed").replace("0 skipped", "1 skipped")
+        for bad in (skipped, "", "test: mojo suite passed (1 files)\n", self.OK * 2,
+                    self.OK.replace("test_two", "test_one"), self.OK.replace("CASE", "wrong.mojo"),
+                    self.OK.replace("2 passed", "1 passed"), self.OK.replace("0 failed", "1 failed"),
+                    self.OK.replace("Running 2", "Running 3"), self.OK.split("Summary")[0],
+                    "Running 0 tests for CASE\nSummary [ 0.001 ] 0 tests run: 0 passed , 0 failed , 0 skipped\n"):
+            with self.subTest(output=bad):
+                proc = self.run_mojo(bad)
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                self.assertIn("incomplete Mojo TestSuite", proc.stdout)
+                self.assertIn("test: mojo suite FAILED", proc.stdout)
+
+    def test_empty_fixture_groups_are_not_a_pass(self):
+        for group in ("suite", "compile_pass", "compile_fail"):
+            with self.subTest(group=group):
+                proc = self.run_mojo(self.OK, omit=group)
+                self.assertNotEqual(proc.returncode, 0, proc.stdout)
+                self.assertIn("test: no Mojo", proc.stdout)
+
+    def test_nonzero_process_cannot_pass_with_valid_summary(self):
+        proc = self.run_mojo(self.OK, status=3)
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("test: mojo suite FAILED", proc.stdout)
+
+
 class OfflineScope(unittest.TestCase):
     def run_native(self, ctest_output, args, with_guard=False, ctest_rc=0):
         """Drive tools/test native against a canned ctest transcript."""
@@ -138,6 +223,9 @@ class OfflineScope(unittest.TestCase):
                 if with_guard:
                     (build_dir / "liblmb_host_guard.so").write_bytes(b"fake")
                 env = dict(os.environ)
+                # Select this canned CTest transcript by its explicit arguments,
+                # not the parent shell's scope. No native leaf runs here.
+                env.pop("LMB_HOST_ONLY", None)
                 env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
                 env["LMB_BUILD_DIR"] = build_name
                 proc = subprocess.run(
@@ -226,8 +314,12 @@ class OfflineScope(unittest.TestCase):
                 cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True)
             self.assertEqual(build.returncode, 0, build.stdout)
+            # Both probe paths must use the temporary v1-only stub. This
+            # tests an explicit skip, not a host-only exclusion.
+            env = dict(os.environ, LMB_GENERIC_LIB=str(stub_so))
+            env.pop("LMB_HOST_ONLY", None)
             proc = subprocess.run(
-                [str(probe), str(stub_so)], cwd=ROOT, text=True,
+                [str(probe), str(stub_so)], cwd=ROOT, env=env, text=True,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             self.assertIn("SKIP generic-behavior", proc.stdout)
             self.assertEqual(proc.returncode, 77,
