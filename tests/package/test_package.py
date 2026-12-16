@@ -218,6 +218,18 @@ def verify_manifest(tarball, version):
                        "licenses/Third-Party-Notices.mojo-compiler"):
             if staged not in notices_text:
                 raise Fail("notices do not reference %s" % staged)
+        for path in ("lib/libbpf_mojo.so.1", "examples/reference_consumer"):
+            if path not in notices_text:
+                raise Fail("missing static libbpf attribution: %s" % path)
+        for runtime in ("libgcc", "libstdcxx"):
+            block = next((entry for entry in notices_text.split("\n- ")
+                          if "from conda package %s " % runtime in entry), "")
+            if not re.search(r"ctng-compilers-feedstock/tree/[0-9a-f]{40}/recipe",
+                             block):
+                raise Fail("missing pinned build recipe for %s" % runtime)
+            if not re.search(r"gcc-[0-9.]+\.tar\.gz\s+"
+                             r"Source sha256: [0-9a-f]{64}\b", block):
+                raise Fail("missing source archive identity for %s" % runtime)
         tag = re.search(r"tag (v[0-9.]+)", notices_text)
         if tag is None or not re.fullmatch(
                 r"v\d+\.\d+\.\d+", tag.group(1)):

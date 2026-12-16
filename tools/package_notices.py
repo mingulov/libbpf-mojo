@@ -30,18 +30,25 @@ import package_runtime  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 NOTICES = os.path.join(HERE, "notices")
 
-# Conda package name to upstream source pointer. Unknown packages
-# fail packaging: a new bundled component needs a human-written
-# source entry, never a silent omission.
+# The two locked runtimes came from the same feedstock revision.
+# Review each package's info/recipe/meta.yaml when changing the pins.
+GCC_PACKAGES = {
+    "libgcc": "e031634c3a928f9594eba868bc46ef5230d6571a364a0c63215b06c4563bfcea",
+    "libstdcxx": "fa7018298629fc429971fffd6ecba3d27a7b02e4e890d6a93ea01ffebe8cb745",
+}
+GCC_SOURCE = (
+    "GCC {v} source",
+    "https://ftp.gnu.org/gnu/gcc/gcc-{v}/gcc-{v}.tar.gz",
+    "Source sha256: "
+    "071d00a097579e5ef7ce97fc4a9e58e73fd3503c0a013c765c970370a5a53b9b\n"
+    "  Build recipe: https://github.com/conda-forge/ctng-compilers-feedstock/"
+    "tree/9130f5e7a99ff6de8041ce7b9542d5454e863689/recipe",
+)
+
+# Unknown packages require an explicit source pointer.
 UPSTREAM = {
-    "libgcc": ("GCC {v} source",
-               "https://ftp.gnu.org/gnu/gcc/gcc-{v}/gcc-{v}.tar.xz",
-               "Build recipe: https://github.com/conda-forge/"
-               "ctng-compilers-feedstock"),
-    "libstdcxx": ("GCC {v} source",
-                  "https://ftp.gnu.org/gnu/gcc/gcc-{v}/gcc-{v}.tar.xz",
-                  "Build recipe: https://github.com/conda-forge/"
-                  "ctng-compilers-feedstock"),
+    "libgcc": GCC_SOURCE,
+    "libstdcxx": GCC_SOURCE,
     "libzlib": ("zlib {v} upstream releases", "https://zlib.net/", None),
 }
 
@@ -173,7 +180,8 @@ def main(argv):
     entries = []
     entries.append(
         "- libbpf %s, statically linked into\n"
-        "  `lib/libbpf_mojo.so.1`. BSD 2-Clause; full text in\n"
+        "  `lib/libbpf_mojo.so.1` and `examples/reference_consumer`.\n"
+        "  BSD 2-Clause; full text in\n"
         "  `licenses/LICENSE.BSD-2-Clause.libbpf`. Upstream:\n"
         "  https://github.com/libbpf/libbpf (tag v%s; the exact\n"
         "  source is the libbpf subtree of the build tree named in\n"
@@ -202,6 +210,9 @@ def main(argv):
         if name not in UPSTREAM:
             sys.exit("package_notices: no upstream source pointer for "
                      "conda package %s; update the table" % name)
+        if name in GCC_PACKAGES and meta.get("sha256") != GCC_PACKAGES[name]:
+            sys.exit("package_notices: review the source and build recipe for "
+                     "the new %s package" % name)
         label, url, recipe = UPSTREAM[name]
         block = ("- %s from conda package %s %s (%s).\n"
                  "  %s; full texts in `licenses/` (see below).\n"
