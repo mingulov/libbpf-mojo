@@ -12,13 +12,16 @@
 # tools/package, checks the manifest hashes, and runs the
 # packaged example plus missing/incompatible-library
 # negatives in a fresh container with neither compiler nor
-# Pixi. The proven tarball is kept as a run artifact for
-# inspection; it is not a release.
+# Pixi. Retain the digest for inspection, not a second
+# distribution channel for the runtime bundle.
 name: package
 
 on:
   push:
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -29,6 +32,8 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
       - name: Install pixi
         run: |
           python3 tools/install-pixi --prefix "$HOME/.pixi"
@@ -43,9 +48,19 @@ jobs:
         run: ./tools/build
       - name: Clean-room package lane
         run: ./tools/test package || exit 1
-      - name: Keep proven tarball
+      - name: Hash the tested package
+        run: |
+          cd dist
+          set -- libbpf-mojo-*.tar.gz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "expected exactly one tested runtime archive" >&2
+            exit 1
+          fi
+          sha256sum "$1" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Keep proof of the tested package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: libbpf-mojo-tarball
-          path: dist/*.tar.gz
+          name: libbpf-mojo-package-digest
+          path: dist/SHA256SUMS.txt
           if-no-files-found: error

@@ -8,10 +8,8 @@
 # tree, attests build provenance for it, and uploads the
 # tarball plus a sha256 file to the tag's GitHub Release.
 # Dispatch runs build everything, keep the set as a
-# workflow artifact and publish nothing. MemVeil consumes
-# releases by exact version plus tarball hash in its
-# toolchain lock, so a libbpf-mojo release never changes
-# MemVeil until MemVeil's pin is deliberately updated.
+# workflow artifact and publish nothing. Consumers can pin
+# the exact version and tarball hash until they choose to upgrade.
 # Rollback is a new tag; a rerun of the same tag fails
 # instead of replacing uploaded files. v0.* and hyphenated
 # tags publish as prereleases.
@@ -37,6 +35,9 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          # The provenance gate resolves historical tags in the policy and changelog.
+          fetch-depth: 0
       - name: Install pixi
         run: |
           python3 tools/install-pixi --prefix "$HOME/.pixi"
@@ -50,7 +51,7 @@ jobs:
       - name: Build
         run: ./tools/build
       - name: Tag matches package version
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
           VER="$(python3 -c "import tomllib; print(tomllib.load(open('pixi.toml','rb'))['workspace']['version'])")"
@@ -62,7 +63,7 @@ jobs:
         run: |
           ./tools/test native --host-only || exit 1
           ./tools/test mojo --host-only || exit 1
-          for suite in runner selftest provenance \
+          for suite in runner selftest docs provenance \
               package-consumer package source-export; do
             ./tools/test "$suite" || exit 1
           done
@@ -74,6 +75,7 @@ jobs:
           sha256sum libbpf-mojo-*.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Attest build provenance
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f  # v3.2.0
         with:
           subject-path: |
@@ -89,7 +91,7 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

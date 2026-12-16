@@ -33,7 +33,13 @@ consumer until that pin moves deliberately.
 
 ## Dry run
 
-Dispatch the workflow manually to build
-everything without publishing; the set is
-kept as a `release-dry-run` workflow
-artifact.
+Dispatch the workflow on a reviewed branch to build the package
+without attesting or publishing it. The set is kept as a
+`release-dry-run` workflow artifact. Only a tag **push** can
+attest or publish. Do not select an old tag for a rehearsal:
+it can still carry an earlier workflow definition.
+
+Ordinary branch and pull-request package checks still run the
+compiler-free clean room. They retain the checked archive digest,
+not the runtime archive itself. This is an identity record, not
+evidence that a later build on a different commit was tested.
