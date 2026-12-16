@@ -132,9 +132,9 @@ independent contracts):
 | 0 | u32 | `abi_version` | Must be 1 |
 | 4 | u32 | `struct_size` | Must equal `sizeof` the struct |
 
-A wrong version or a struct that fails its own size check is
-refused before any other validation. Short and oversized structs
-both fail: `struct_size` must equal the frozen size exactly.
+A wrong version or size is refused. Short and oversized structs
+both fail: `struct_size` must equal the frozen size exactly. Object
+open checks the output slot before it validates the options header.
 
 ## Common spans
 
@@ -178,10 +178,19 @@ struct lmb_object_options_v1 {
 };                              /* size 64, align 8 */
 ```
 
-`lmb_object_open_v1` copies the ELF bytes, the options, the object
-name, and the BTF path into owned storage, parses the object
-eagerly, and clears `*out` before any fallible work. An empty
-name selects the upstream default; an empty BTF path selects
+Pass `lmb_object_open_v1` the address of an empty handle slot. It must
+not overlap the ELF bytes, options, object name or BTF path. Overlap
+returns `BRIDGE` / `-EINVAL` without writing to the slot. A valid slot
+is cleared before the remaining checks and stays null on failure.
+
+The ELF must be nonempty and at most 16 MiB (`LMB_GENERIC_MAX_ELF_BYTES`).
+The parsed object can contain at most 4,096 programs
+(`LMB_GENERIC_MAX_PROGRAMS`). With otherwise valid inputs, exceeding
+either bound reports `POSIX` / `-ENOMEM` even if memory is available.
+
+Open copies the ELF bytes, object name and BTF path into owned
+storage, saves the log settings and parses the object immediately.
+An empty object name selects the upstream default; an empty BTF path selects
 normal kernel BTF discovery. `log_level` selects verifier-log
 retention (0 discards, 1 retains failing programs, 2 retains
 every load attempt); `log_capacity` bounds each per-program
@@ -307,11 +316,12 @@ struct lmb_generic_error_v1 {
 Domains name the failing call layer with the same values as v1:
 direct libc/syscall failures are `POSIX`, libbpf API failures
 (including syscalls libbpf makes internally) are `LIBBPF`, direct
-BPF syscalls through `<bpf/bpf.h>` are `KERNEL`, and bridge
-validation/capacity decisions are `BRIDGE`. The original signed
-code is always preserved. The record lives in thread-local
-storage separate from the v1 record: failing a v1 call never
-clobbers the generic record and vice versa.
+BPF syscalls through `<bpf/bpf.h>` are `KERNEL`. Bridge validation
+and capacity checks normally report `BRIDGE`. The open-time allocation
+limits (16 MiB and 4,096 programs) report `POSIX` / `-ENOMEM` instead.
+The original signed code is always preserved. The record lives in
+thread-local storage separate from the v1 record: failing a v1 call
+never clobbers the generic record and vice versa.
 
 Two rules differ deliberately from v1. First, every successful
 generic operation clears the current generic record to all
@@ -554,9 +564,10 @@ call: output-handle cells, struct headers, spans and names
 (lengths, null rules, UTF-8, padding), enums, flags, and
 reserved fields, integer conversions and overflow, output
 aliasing, object state (configured/loaded), named-entity
-lookup, then the native call. Handle-producing calls clear
-their output slot first, even before header validation, so a
-failed call always leaves a null handle on a valid argument;
+lookup, then the native call. For object open, the initial output slot
+check includes overlap with inputs. Handle-producing calls clear a
+valid output slot before header validation, so a failed call always
+leaves a null handle on a valid argument;
 callers still must not pass an occupied slot, to avoid
 leaking the previous handle.
 
@@ -572,8 +583,8 @@ pointers-before-state position.
 
 ## Per-operation failure-output tables
 
-- `object_open`: `*out` cleared first, null on failure. No
-  other outputs. Parse failures report `LIBBPF` with the
+- `object_open`: a valid `*out` stays null on failure. An overlapping
+  slot is refused unchanged. Parse failures report `LIBBPF` with the
   signed upstream code.
 - `configure_program`: no outputs; the object and its
   generation are unchanged on failure. Unknown programs

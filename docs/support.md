@@ -21,8 +21,8 @@ live qualification until its packaged bytes pass the corresponding gates.
   the package manifest; see `docs/build.md`). Pure offline
   module use needs neither: importing analysis-only Mojo
   modules never initializes libbpf or requires privilege.
-- Pinned toolchain in `toolchain.lock.json` (Mojo 1.2.0 via
-  pixi, libbpf 1.7.0 source, system clang/bpftool/CMake at or
+- Pinned toolchain in `toolchain.lock.json` (Pixi 0.83.0, Mojo
+  1.2.0, libbpf 1.7.0 source, system clang/bpftool/CMake at or
   above their floors). `tools/build --check-toolchain` verifies
   the pins.
 - `libbpf_mojo.so.1` plus the libraries named by the package
@@ -66,7 +66,7 @@ exact environment; nothing else is claimed:
   `2b91134c0f8fdf86be01ddf92bd7bb12393b0137aedd190556d0f26bddddd12b`,
   with BPF collection privilege and bpftool v7.7.0. Other
   kernels, including other 7.0.x builds, need their own run.
-- Toolchain pins from `toolchain.lock.json`: pixi 0.81.0, Mojo
+- Historical toolchain (not the candidate lock): Pixi 0.81.0, Mojo
   1.1.0 (8189361e), clang 21.1.8, libbpf 1.7.0 source
   (tarball sha256
   `7ab5feffbf78557f626f2e3e3204788528394494715a30fc2070fcddc2051b7b`),
