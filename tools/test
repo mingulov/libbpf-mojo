@@ -183,15 +183,36 @@ run_mojo() {
         printf -v "$key" '%s' "$path"
         export "$key"
     done
-    tmpdir="$(mktemp -d)"
+    # Each group is required. An unmatched literal glob is not a test.
+    shopt -s nullglob
+    suites=("$ROOT"/tests/mojo/test_*.mojo)
+    rejects=("$ROOT"/tests/mojo/compile_fail/*.mojo)
+    accepts=("$ROOT"/tests/mojo/compile_pass/*.mojo)
+    shopt -u nullglob
+    count=${#suites[@]}
+    if [ "$count" -eq 0 ]; then
+        echo "test: no Mojo tests found" >&2
+        exit 1
+    fi
+    if [ "${#rejects[@]}" -eq 0 ] || [ "${#accepts[@]}" -eq 0 ]; then
+        echo "test: no Mojo fixtures in compile_fail or compile_pass; both are required" >&2
+        exit 1
+    fi
+    tmpdir="$(mktemp -d)" || exit 1
     trap 'rm -rf "$tmpdir"' EXIT
     failed=0
-    count=0
-    for t in "$ROOT"/tests/mojo/test_*.mojo; do
-        count=$((count + 1))
+    for t in "${suites[@]}"; do
         echo "+ mojo run $t" >&2
-        mojo_case "$t" "$tmpdir/$(basename "$t" .mojo)" \
-            || failed=1
+        log="$tmpdir/$(basename "$t").log"
+        if ! mojo_case "$t" "$tmpdir/$(basename "$t" .mojo)" >"$log" 2>&1; then
+            cat "$log"
+            failed=1
+            continue
+        fi
+        cat "$log" || failed=1
+        # TestSuite skips can exit zero. Require a complete report per
+        # test file, not from the standalone compile-pass programs below.
+        python3 "$ROOT/tools/mojo_summary.py" "$t" "$log" || failed=1
         if [ "$(basename "$t")" = test_generic_buffer.mojo ] && [ "${LMB_HOST_ONLY:-0}" = 1 ]; then
             for negative in reset-live end-live begin-live; do
                 output="$tmpdir/$negative.log"
@@ -205,16 +226,10 @@ run_mojo() {
             done
         fi
     done
-    if [ "$count" -eq 0 ]; then
-        echo "test: no Mojo tests found" >&2
-        exit 2
-    fi
-    for f in "$ROOT"/tests/mojo/compile_fail/*.mojo; do
-        [ -e "$f" ] || continue
+    for f in "${rejects[@]}"; do
         check_compile_fail "$f" "$tmpdir" || failed=1
     done
-    for f in "$ROOT"/tests/mojo/compile_pass/*.mojo; do
-        [ -e "$f" ] || continue
+    for f in "${accepts[@]}"; do
         echo "+ mojo run (must pass) $f" >&2
         mojo_case "$f" "$tmpdir/$(basename "$f" .mojo)" \
             || failed=1
