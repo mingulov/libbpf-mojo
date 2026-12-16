@@ -10,30 +10,42 @@ commit history has the rest.
 
 ## 0.3.0 development candidate
 
-- Add explicit entry/return kernel probes to the session and generic link APIs,
-  with move-only Mojo ownership and declarative capability requirements.
-- Detach session links in reverse attachment order, including implicit close;
-  retain all-or-none attachment rollback and signed error preservation.
-- Preserve ABI major 1 layouts, signatures, existing discriminants and soname.
-  New functionality is unqualified pending exact-artifact live tests.
+Changes since v0.2.2. The earlier 0.2.3 candidate was never released.
 
-## 0.2.3 candidate
+### API and behavior
 
-- Deterministic reviewed source-seal refresh
-  preserves frozen API meanings.
+- Keep ABI major 1, the existing soname, layouts, signatures, discriminants
+  and frame version. Add explicit entry and return kernel probes on the
+  session and generic link APIs, with move-only Mojo ownership. This
+  candidate has no live qualification for the new functionality.
+- Detach links in reverse order, including implicit close. Preserve
+  rollback on partial attachment and report the original signed error.
+- Check the session ring name and type before native load. A missing map
+  now reports `BRIDGE/-ENOENT`; a non-ring map reports `BRIDGE/-EINVAL`.
+  These failures leave the session unloaded and retryable.
+- Preserve a kernel `-ENOSPC` from `Session.map_read` as a typed error
+  instead of returning an empty value. A short destination still reports
+  the required size.
+- Copy each validated frame payload into owned storage in one operation.
+  The source buffer can still be reused immediately. Try the
+  [offline replay](examples/replay.mojo) without loading anything.
+- Align top-level imports and diagnostics, bound allocations, refuse
+  privileged environment overrides, and treat a null close cell as a
+  successful no-op.
 
-- Qualification results route through
-  self-sufficient receipts.
-- Privileged environment lookup refused;
-  allocation bounded and hardened.
-- One aligned error contract; top-level
-  surface published.
-- Prerelease publishing without overwrite,
-  dry-run artifacts, and signed build
-  provenance.
-- Ratified live-collection floor (Linux 6.0,
-  BTF required) with split evidence, and the
-  evolution and support policy.
+### Packaging and support
+
+- Resolve the packaged demo's libraries relative to the installed bundle
+  and remove checkout-specific debug prefixes. Include the locked zlib
+  text and exact GCC source and recipe references in the notices.
+- Keep qualification evidence in self-contained receipts. Verify the
+  source revision, reviewed API mappings and prior release tags. Reject
+  empty native suites. Manual validation does not attest or publish.
+- The [support policy](docs/policy.md) specifies Linux 6.0 with BTF as
+  the live floor. This is not a new kernel support result. Check the
+  [evidence limits](docs/support.md) before relying on live behavior.
+- Consumers who pin the archive must update both version and digest
+  after release. The v0.2.2 binary does not contain these changes.
 
 ## v0.2.2 -- 2026-10-30
 

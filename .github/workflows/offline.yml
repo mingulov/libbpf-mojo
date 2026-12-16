@@ -21,6 +21,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -30,10 +33,19 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          # The provenance gate resolves historical tags in the policy and changelog.
+          fetch-depth: 0
       - name: Install pixi
         run: |
           python3 tools/install-pixi --prefix "$HOME/.pixi"
           echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+      - name: Replay two frames without a native build
+        run: |
+          result="$(pixi run --frozen mojo run -I src examples/replay.mojo)"
+          echo "$result"
+          test "$result" = 'Bytes processed: 9007199254740993 -> 9007199254745089 (delta: 4096)'
       - name: Install system toolchain
         run: |
           sudo apt-get update
@@ -46,7 +58,7 @@ jobs:
         run: |
           ./tools/test native --host-only || exit 1
           ./tools/test mojo --host-only || exit 1
-          for suite in runner selftest provenance \
+          for suite in runner selftest docs provenance \
               package-consumer; do
             ./tools/test "$suite" || exit 1
           done
@@ -55,6 +67,8 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
       - name: Install pixi
         run: |
           python3 tools/install-pixi --prefix "$HOME/.pixi"
