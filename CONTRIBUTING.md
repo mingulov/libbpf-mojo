@@ -45,6 +45,22 @@ Use `./tools/refresh-api-seals --check` to detect drift and follow the
 Rebuild after editing sealed inputs: packaging checks the source tree
 against its build receipt.
 
+## Pull request checks
+
+Opening, reopening or updating a same-repository pull request tests the
+exact head in two disposable GitHub-hosted jobs. The package job runs the
+compiler-free clean room. The privileged job exercises only the synthetic
+tracepoint and cleanup fixtures. A skipped suite, a different build commit
+or a dirty live receipt blocks the check. The summary distinguishes the
+selected head from GitHub's temporary merge commit.
+
+When GitHub permits the workflows to start, a fork or missing head
+identity produces **NOT RUN** before either live checkout. The offline
+workflow tests the proposed merge with host-only suites, including the
+package consumer. A maintainer can review the change and put it on a
+trusted branch for live validation. Keep GitHub's fork approval controls
+in place: a pull request can also change the workflows themselves.
+
 ## Style and scope
 
 - Include an SPDX header in each new source file. Preserve attribution.

@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-# Tier 2: docker clean-room package proof. Unprivileged from
-# the runner's view (plain docker build/run on a hosted
-# runner); the privilege stays inside the disposable
-# compiler-free container that replays the exact tarball.
-# Safe for pull requests. Must pass; a skip means docker is
-# missing and fails the run instead of passing silently.
+# Tier 2: docker clean-room package proof. The disposable container
+# runs the compiler-free example with kernel access. Admit only same-
+# repository pull request heads and trusted repository pushes. Keep
+# host-only package-consumer checks in offline CI for outside contributors.
+# Missing docker fails this job instead of silently passing.
 #
 # Same provisioning as Tier 1: the locked ubuntu-26.04
 # toolchain generations, apt system tools, and tools/build
@@ -19,6 +18,7 @@ name: package
 on:
   push:
   pull_request:
+    types: [opened, reopened, synchronize]
 
 permissions:
   contents: read
@@ -30,10 +30,42 @@ concurrency:
 jobs:
   package:
     runs-on: ubuntu-26.04
+    timeout-minutes: 40
     steps:
+      - name: Select a trusted commit
+        id: source
+        env:
+          BASE_ID: ${{ github.event.repository.id }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          refuse() {
+            echo "NOT RUN: live validation requires a trusted repository commit." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Unverified source. No checkout or live suite was run."
+            exit 1
+          }
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              [[ -n "$BASE_ID" && "$HEAD_ID" == "$BASE_ID" ]] || refuse
+              sha="$HEAD_SHA"
+              ;;
+            push) sha="$GITHUB_SHA" ;;
+            *) refuse ;;
+          esac
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Selected commit: $sha (event: $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
+          ref: ${{ steps.source.outputs.sha }}
           persist-credentials: false
+      - name: Check the selected commit
+        env:
+          EXPECTED: ${{ steps.source.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo "Verified checkout: $EXPECTED"
       - name: Install pixi
         run: |
           python3 tools/install-pixi --prefix "$HOME/.pixi"

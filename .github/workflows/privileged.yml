@@ -1,19 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-# Tier 3: privileged live-kernel suites (real tracepoint load,
-# attach, event flow, and fault cleanup). Push to main and
-# manual dispatch only: BPF collection privilege must never
-# run untrusted pull-request code.
-#
-# Exit 77 from a suite means the runner kernel lacks BPF
-# support; it is recorded as a visible SKIP in the step
-# summary, never as qualification success. Every required lane must pass; a skip
-# blocks this qualification job. Raw native logs stay local, and uploaded
-# status receipts retain native exits and raw-log hashes.
+# Tier 3: exercise only the synthetic tracepoint and cleanup fixtures.
+# Check the immutable head on same-repository pull requests, not a
+# temporary merge commit. Refuse unverified heads before any checkout.
+# Native exit 77 indicates a skip and blocks this job. Raw output stays
+# local to the hosted VM. Upload only the result and two lane receipts.
 name: privileged
 
 on:
   push:
     branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize]
   workflow_dispatch:
 
 permissions:
@@ -26,10 +23,42 @@ concurrency:
 jobs:
   privileged:
     runs-on: ubuntu-26.04
+    timeout-minutes: 75
     steps:
+      - name: Select a trusted commit
+        id: source
+        env:
+          BASE_ID: ${{ github.event.repository.id }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          refuse() {
+            echo "NOT RUN: live validation requires a trusted repository commit." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Unverified source. No checkout or live suite was run."
+            exit 1
+          }
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              [[ -n "$BASE_ID" && "$HEAD_ID" == "$BASE_ID" ]] || refuse
+              sha="$HEAD_SHA"
+              ;;
+            push|workflow_dispatch) sha="$GITHUB_SHA" ;;
+            *) refuse ;;
+          esac
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Selected commit: $sha (event: $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
+          ref: ${{ steps.source.outputs.sha }}
           persist-credentials: false
+      - name: Check the selected commit
+        env:
+          EXPECTED: ${{ steps.source.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo "Verified checkout: $EXPECTED"
       - name: Install pixi
         run: |
           python3 tools/install-pixi --prefix "$HOME/.pixi"
@@ -43,13 +72,38 @@ jobs:
       - name: Build
         run: ./tools/build
       - name: Required live-suite results
-        run: sudo -n python3 ./tools/qualification-results evidence live-tracepoint cleanup
-      - name: Upload allowlisted native status receipts on every outcome
-        if: always()
+        id: live
+        run: sudo -n python3 ./tools/qualification-results "$RUNNER_TEMP/qualification" live-tracepoint cleanup
+      - name: Verify tested source and live results
+        env:
+          EXPECTED: ${{ steps.source.outputs.sha }}
+        run: |
+          python3 - "$RUNNER_TEMP/qualification/results.json" <<'PY'
+          import json, os, runpy, sys
+
+          with open(sys.argv[1]) as file:
+              report = runpy.run_path("tools/qualification-results")["validate_results"](json.load(file))
+          expected = os.environ["EXPECTED"]
+          if report["source"] != {"commit": expected, "dirty": False} or report["build"].get("git") != expected:
+              raise SystemExit("live receipt and build must match the clean checkout")
+          lanes = report["lanes"]
+          required = ["live-tracepoint", "cleanup"]
+          if report["required"] != required or [lane["suite"] for lane in lanes] != required:
+              raise SystemExit("live suite selection changed")
+          if report["status"] != "PASS" or any(
+              lane["status"] != "PASS" or lane["native_exit"] != 0
+              or lane["timed_out"] or lane["leaked_processes"] for lane in lanes
+          ):
+              raise SystemExit("missing live pass")
+          print("Verified live results for", expected)
+          PY
+      - name: Upload native status receipts
+        if: always() && (steps.live.outcome == 'success' || steps.live.outcome == 'failure')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: privileged-status
           path: |
-            evidence/results.json
-            evidence/*.log
-          if-no-files-found: warn
+            ${{ runner.temp }}/qualification/results.json
+            ${{ runner.temp }}/qualification/live-tracepoint.log
+            ${{ runner.temp }}/qualification/cleanup.log
+          if-no-files-found: error
