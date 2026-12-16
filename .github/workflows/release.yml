@@ -1,30 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-# Release: tag-triggered tarball build and GitHub Release
-# publication. A tag `vX.Y.Z` (or a manual dispatch dry run)
-# provisions the locked toolchain exactly like the tier
-# workflows, runs the offline gate suites plus the
-# clean-room package lane, builds
-# dist/libbpf-mojo-<version>.tar.gz from the clean tag
-# tree, attests build provenance for it, and uploads the
-# tarball plus a sha256 file to the tag's GitHub Release.
-# Dispatch runs build everything, keep the set as a
-# workflow artifact and publish nothing. Consumers can pin
-# the exact version and tarball hash until they choose to upgrade.
-# Rollback is a new tag; a rerun of the same tag fails
-# instead of replacing uploaded files. v0.* and hyphenated
-# tags publish as prereleases.
+# Only a version-tag push can run this job. The read-only package
+# workflow rehearses the same archive checks on trusted branches.
+# Require one archive digest across consumer, clean room and upload.
+# Never replace existing release assets. v0.* and hyphenated tags
+# publish as prereleases.
 name: release
 
 on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
-permissions:
-  contents: write
-  id-token: write
-  attestations: write
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -32,12 +19,27 @@ concurrency:
 
 jobs:
   release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           # The provenance gate resolves historical tags in the policy and changelog.
           fetch-depth: 0
+          persist-credentials: false
+      - name: Tag matches package version
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          VER="$(python3 -c "import tomllib; print(tomllib.load(open('pixi.toml','rb'))['workspace']['version'])")"
+          if [ "$TAG" != "v$VER" ]; then
+            echo "tag $TAG does not match pixi.toml $VER" >&2
+            exit 1
+          fi
       - name: Install pixi
         run: |
           python3 tools/install-pixi --prefix "$HOME/.pixi"
@@ -50,30 +52,41 @@ jobs:
             libelf-dev zlib1g-dev
       - name: Build
         run: ./tools/build
-      - name: Tag matches package version
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VER="$(python3 -c "import tomllib; print(tomllib.load(open('pixi.toml','rb'))['workspace']['version'])")"
-          if [ "$TAG" != "v$VER" ]; then
-            echo "tag $TAG does not match pixi.toml $VER" >&2
-            exit 1
-          fi
       - name: Gate suites
         run: |
           ./tools/test native --host-only || exit 1
           ./tools/test mojo --host-only || exit 1
-          for suite in runner selftest docs provenance \
-              package-consumer package source-export; do
+          for suite in runner selftest docs provenance; do
             ./tools/test "$suite" || exit 1
           done
-      - name: Build tarball
-        run: ./tools/package
-      - name: Checksums
+      - name: Test packaged consumers
+        run: ./tools/test package-consumer || exit 1
+      - name: Record the consumer-tested archive
         run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pixi.toml","rb"))["workspace"]["version"])')"
           cd dist
-          sha256sum libbpf-mojo-*.tar.gz > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          set -- libbpf-mojo-*.tar.gz
+          if [ "$#" -ne 1 ] || [ "$1" != "libbpf-mojo-$version.tar.gz" ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+            echo "expected only the consumer-tested archive for $version" >&2
+            exit 1
+          fi
+          sha256sum "$1" > "$RUNNER_TEMP/consumer-package.sha256"
+      - name: Clean-room package lane
+        run: ./tools/test package || exit 1
+      - name: Check the source export
+        run: ./tools/test source-export || exit 1
+      - name: Hash the tested package
+        run: |
+          set -euo pipefail
+          cd dist
+          set -- libbpf-mojo-*.tar.gz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+            echo "expected exactly one regular runtime archive" >&2
+            exit 1
+          fi
+          sha256sum --strict --check "$RUNNER_TEMP/consumer-package.sha256"
+          cp "$RUNNER_TEMP/consumer-package.sha256" SHA256SUMS.txt
       - name: Attest build provenance
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f  # v3.2.0
@@ -81,20 +94,14 @@ jobs:
           subject-path: |
             dist/libbpf-mojo-*.tar.gz
             dist/SHA256SUMS.txt
-      - name: Upload dry-run artifacts
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        with:
-          name: release-dry-run
-          path: |
-            dist/libbpf-mojo-*.tar.gz
-            dist/SHA256SUMS.txt
-          if-no-files-found: error
       - name: Publish GitHub Release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          cmp "$RUNNER_TEMP/consumer-package.sha256" dist/SHA256SUMS.txt
+          (cd dist && sha256sum --strict --check SHA256SUMS.txt)
           TAG="${GITHUB_REF#refs/tags/}"
           PRE=""
           case "$TAG" in
@@ -112,8 +119,8 @@ jobs:
             # generated notes from the tag diff stay honest
             # for a dependency-only release.
             # shellcheck disable=SC2086
-            gh release create "$TAG" --title "$TAG" $PRE \
+            gh release create "$TAG" --verify-tag --title "$TAG" $PRE \
               --generate-notes
           fi
           gh release upload "$TAG" \
-            dist/libbpf-mojo-*.tar.gz dist/SHA256SUMS.txt
+            "dist/libbpf-mojo-${TAG#v}.tar.gz" dist/SHA256SUMS.txt

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Tier 2: docker clean-room package proof. The disposable container
 # runs the compiler-free example with kernel access. Admit only same-
-# repository pull request heads and trusted repository pushes. Keep
-# host-only package-consumer checks in offline CI for outside contributors.
+# repository pull request heads, trusted pushes and branch rehearsals.
+# Offline CI retains host-only package consumers for outside contributors.
 # Missing docker fails this job instead of silently passing.
 #
 # Same provisioning as Tier 1: the locked ubuntu-26.04
@@ -19,6 +19,7 @@ on:
   push:
   pull_request:
     types: [opened, reopened, synchronize]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -51,6 +52,10 @@ jobs:
               sha="$HEAD_SHA"
               ;;
             push) sha="$GITHUB_SHA" ;;
+            workflow_dispatch)
+              [[ "$GITHUB_REF_TYPE" == branch ]] || refuse
+              sha="$GITHUB_SHA"
+              ;;
             *) refuse ;;
           esac
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse
@@ -78,18 +83,34 @@ jobs:
             libelf-dev zlib1g-dev
       - name: Build
         run: ./tools/build
-      - name: Clean-room package lane
-        run: ./tools/test package || exit 1
-      - name: Hash the tested package
+      - name: Test packaged consumers
+        run: ./tools/test package-consumer || exit 1
+      - name: Record the consumer-tested archive
         run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pixi.toml","rb"))["workspace"]["version"])')"
           cd dist
           set -- libbpf-mojo-*.tar.gz
-          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-            echo "expected exactly one tested runtime archive" >&2
+          if [ "$#" -ne 1 ] || [ "$1" != "libbpf-mojo-$version.tar.gz" ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+            echo "expected only the consumer-tested archive for $version" >&2
             exit 1
           fi
-          sha256sum "$1" > SHA256SUMS.txt
-          sha256sum --check SHA256SUMS.txt
+          sha256sum "$1" > "$RUNNER_TEMP/consumer-package.sha256"
+      - name: Clean-room package lane
+        run: ./tools/test package || exit 1
+      - name: Check the source export
+        run: ./tools/test source-export || exit 1
+      - name: Hash the tested package
+        run: |
+          set -euo pipefail
+          cd dist
+          set -- libbpf-mojo-*.tar.gz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+            echo "expected exactly one regular runtime archive" >&2
+            exit 1
+          fi
+          sha256sum --strict --check "$RUNNER_TEMP/consumer-package.sha256"
+          cp "$RUNNER_TEMP/consumer-package.sha256" SHA256SUMS.txt
       - name: Keep proof of the tested package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:

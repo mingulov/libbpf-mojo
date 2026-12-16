@@ -61,8 +61,7 @@ class ReleaseScope(unittest.TestCase):
                 for event, base, repo, sha, expected in (
                     ("pull_request", "12", "12", "a" * 40, "a" * 40),
                     ("push", "12", "", "", "b" * 40),
-                    ("workflow_dispatch", "12", "", "",
-                     "b" * 40 if name == "privileged.yml" else None),
+                    ("workflow_dispatch", "12", "", "", "b" * 40),
                     ("pull_request", "12", "13", "a" * 40, None),
                     ("pull_request", "", "", "a" * 40, None),
                     ("pull_request", "12", "", "a" * 40, None),
@@ -74,7 +73,7 @@ class ReleaseScope(unittest.TestCase):
                     summary.write_text("")
                     result = subprocess.run(
                         ["bash", "-euc", command], cwd=work, capture_output=True,
-                        env=dict(GITHUB_EVENT_NAME=event, BASE_ID=base,
+                        env=dict(GITHUB_EVENT_NAME=event, GITHUB_REF_TYPE="branch", BASE_ID=base,
                                  HEAD_ID=repo, HEAD_SHA=sha, GITHUB_SHA="b" * 40,
                                  GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)),
                     )
@@ -143,6 +142,53 @@ class ReleaseScope(unittest.TestCase):
         self.assertIn("actions/attest-build-provenance@",
                       step(text, "Attest build provenance"))
 
+    def test_only_a_release_tag_has_publication_permissions(self):
+        release = (WORKFLOWS / "release.yml").read_text()
+        self.assertIn('\non:\n  push:\n    tags:\n      - "v*"\n\npermissions: {}\n', release)
+        self.assertNotIn("workflow_dispatch", release)
+        self.assertNotIn("actions/upload-artifact@", release)
+        self.assertIn("persist-credentials: false", release)
+        self.assertIn("\n  release:\n    if: " + PUSH_TAG + "\n    permissions:\n", release)
+        self.assertIn("gh release create \"$TAG\" --verify-tag",
+                      step(release, "Publish GitHub Release"))
+        self.assertNotIn("run: ./tools/package", release)
+        rehearsal = (WORKFLOWS / "package.yml").read_text()
+        self.assertIn("\n  workflow_dispatch:\n", rehearsal)
+        self.assertNotIn("gh release", rehearsal)
+        self.assertNotIn("attest-build-provenance", rehearsal)
+        gate = step(rehearsal, "Select a trusted commit").split("\n      - uses:", 1)[0]
+        command = textwrap.dedent(gate.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as work:
+            output = Path(work) / "output"
+            result = subprocess.run(
+                ["bash", "-euc", command], cwd=work, capture_output=True,
+                env=dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF_TYPE="tag",
+                         GITHUB_SHA="a" * 40, GITHUB_OUTPUT=str(output),
+                         GITHUB_STEP_SUMMARY=str(Path(work) / "summary")),
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(output.exists())
+
+    def test_package_and_release_check_the_same_archive(self):
+        package = (WORKFLOWS / "package.yml").read_text()
+        release = (WORKFLOWS / "release.yml").read_text()
+        names = ["Test packaged consumers", "Record the consumer-tested archive", "Clean-room package lane",
+                 "Check the source export", "Hash the tested package"]
+        for title in names:
+            self.assertEqual(step(package, title), step(release, title))
+        for text, destination in ((package, "Keep proof of the tested package"),
+                                  (release, "Attest build provenance")):
+            self.assertIn("./tools/test package-consumer", step(text, names[0]))
+            order = [text.index("      - name: " + name) for name in names + [destination]]
+            self.assertEqual(order, sorted(order))
+            self.assertIn("./tools/test source-export", step(text, names[3]))
+            self.assertIn("sha256sum --strict --check", step(text, names[-1]))
+        publication = step(release, "Publish GitHub Release")
+        self.assertIn('cmp "$RUNNER_TEMP/consumer-package.sha256" dist/SHA256SUMS.txt',
+                      publication)
+        self.assertIn("sha256sum --strict --check", publication)
+        self.assertIn('"dist/libbpf-mojo-${TAG#v}.tar.gz"', publication)
+
     def test_ordinary_ci_keeps_only_the_checked_hash(self):
         text = (WORKFLOWS / "package.yml").read_text()
         self.assertIn("./tools/test package || exit 1",
@@ -152,24 +198,44 @@ class ReleaseScope(unittest.TestCase):
         self.assertIn("actions/upload-artifact@", receipt)
         self.assertIn("path: dist/SHA256SUMS.txt", receipt)
         self.assertNotIn(".tar.gz", receipt)
-        body = step(text, "Hash the tested package")
-        command = textwrap.dedent(body.split("run: |\n", 1)[1])
+        remember = step(text, "Record the consumer-tested archive")
+        confirm = step(text, "Hash the tested package")
         with tempfile.TemporaryDirectory() as work:
-            dest = Path(work) / "dist"
+            root = Path(work)
+            (root / "pixi.toml").write_text('[workspace]\nversion = "0.3.0"\n')
+            dest = root / "dist"
             dest.mkdir()
 
-            def run():
+            def run(step_body):
+                command = textwrap.dedent(step_body.split("run: |\n", 1)[1])
                 return subprocess.run(["bash", "-euc", command], cwd=work,
-                                      capture_output=True, text=True)
+                                      env=dict(os.environ, RUNNER_TEMP=work),
+                                      capture_output=True, text=True).returncode
 
-            self.assertNotEqual(run().returncode, 0)
             first = dest / "libbpf-mojo-0.3.0.tar.gz"
+            other = dest / "libbpf-mojo-0.3.1.tar.gz"
+            self.assertNotEqual(run(remember), 0)
+            other.write_bytes(b"stale")
+            self.assertNotEqual(run(remember), 0)
             first.write_bytes(b"fixture")
-            self.assertEqual(run().returncode, 0)
+            self.assertNotEqual(run(remember), 0)
+            other.unlink()
+            self.assertNotEqual(run(confirm), 0)
+            self.assertEqual(run(remember), 0)
+            first.write_bytes(b"changed")
+            self.assertNotEqual(run(confirm), 0)
+            self.assertFalse((dest / "SHA256SUMS.txt").exists())
+            first.write_bytes(b"fixture")
+            other.write_bytes(b"extra")
+            self.assertNotEqual(run(confirm), 0)
+            other.unlink()
+            self.assertEqual(run(confirm), 0)
             subprocess.run(["sha256sum", "--check", "SHA256SUMS.txt"],
                            cwd=dest, check=True, capture_output=True)
-            (dest / "libbpf-mojo-0.3.1.tar.gz").write_bytes(b"other")
-            self.assertNotEqual(run().returncode, 0)
+            first.rename(root / "same-bytes")
+            first.symlink_to(root / "same-bytes")
+            self.assertNotEqual(run(remember), 0)
+            self.assertNotEqual(run(confirm), 0)
 
 
 if __name__ == "__main__":
