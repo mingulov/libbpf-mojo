@@ -148,6 +148,24 @@ class OfflineScope(unittest.TestCase):
             finally:
                 shutil.rmtree(build_dir, ignore_errors=True)
 
+    def test_empty_native_selections_are_not_passes(self):
+        # CTest defaults to success when no tests match. Drive an actual
+        # empty project, not the canned transcripts used for skipped cases.
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "CTestTestfile.cmake").write_text("# No tests\n")
+            (project / "liblmb_host_guard.so").touch()  # No leaf executes.
+            env = dict(os.environ, LMB_BUILD_DIR=os.path.relpath(project, ROOT))
+            env.pop("LMB_HOST_ONLY", None)
+            for args in (["--host-only"], []):
+                with self.subTest(args=args):
+                    proc = subprocess.run(
+                        [str(ROOT / "tools/test"), "native", *args],
+                        cwd=ROOT, env=env, text=True,
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    self.assertIn("No tests were found", proc.stdout)
+                    self.assertNotEqual(proc.returncode, 0, proc.stdout)
+
     def test_required_live_skip_fails_native_suite(self):
         rc, out = self.run_native(SKIPPED_CTEST, [])
         self.assertNotEqual(rc, 0,

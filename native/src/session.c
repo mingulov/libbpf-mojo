@@ -106,7 +106,7 @@ int32_t lmb_open(const uint8_t *elf, uint64_t elf_bytes,
     *out = s;
     return 0;
 }
-
+static int32_t reject_session_ring(struct lmb_session *session, int32_t code);
 int32_t lmb_load(struct lmb_session *session) {
     long err;
     struct bpf_map *map;
@@ -130,10 +130,10 @@ int32_t lmb_load(struct lmb_session *session) {
         session->last_native_error = (int32_t)err;
         return (int32_t)err;
     }
-    /* Never honor map pin metadata: the bridge owns its maps
-     * privately and must leave no filesystem pins behind, on
-     * success or on any later failure. Clearing before loading
-     * disables both auto-pinning and pinned-map reuse. */
+    map = bpf_object__find_map_by_name(session->obj, session->ring_name);
+    if (!map || bpf_map__type(map) != BPF_MAP_TYPE_RINGBUF)
+        return reject_session_ring(session, map ? -EINVAL : -ENOENT);
+    /* Disable both auto-pinning and reuse of pinned maps. */
     map = NULL;
     while ((map = bpf_object__next_map(session->obj, map)) != NULL)
         bpf_map__set_pin_path(map, NULL);
@@ -148,12 +148,12 @@ int32_t lmb_load(struct lmb_session *session) {
     }
     map = bpf_object__find_map_by_name(session->obj, session->ring_name);
     if (!map) {
-        bpf_object__close(session->obj);
-        session->obj = NULL;
-        lmb_record(LMB_OP_LOAD, LMB_DOMAIN_BRIDGE, -ENOENT,
-                   "lmb_load: ring map not found in object");
-        return -ENOENT;
+        /* The parsed object is still owned by this attempt.
+         * Do not retain an earlier map pointer across libbpf;
+         * discard the object if the fresh lookup fails. */
+        return reject_session_ring(session, -ENOENT);
     }
+
     session->ring_fd = bpf_map__fd(map);
     session->rb = ring_buffer__new(session->ring_fd, lmb_ring_sample,
                                    session, NULL);
@@ -449,4 +449,14 @@ int32_t lmb_map_write(struct lmb_session *session,
         return (int32_t)rc;
     }
     return 0;
+}
+
+/* Release the temporary object without consuming the caller's session. */
+static int32_t reject_session_ring(struct lmb_session *session, int32_t code) {
+    bpf_object__close(session->obj);
+    session->obj = NULL;
+    lmb_record(LMB_OP_LOAD, LMB_DOMAIN_BRIDGE, code, code == -ENOENT ?
+               "lmb_load: ring map not found in object" :
+               "lmb_load: map is not a ring buffer");
+    return code;
 }

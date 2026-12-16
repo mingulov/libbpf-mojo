@@ -18,8 +18,10 @@
 #include "generic_internal.h"
 #endif
 
+enum { GE_FILTER_FD = 6001 }; /* Synthetic, never installed. */
+static int lookup_enospc, load_code;
 static unsigned checks, failures;
-static uint64_t calls[GE_BUFFER_CLOSE_ENTRY + 1];
+static uint64_t calls[GE_OBJECT_LOAD + 1];
 static int ring_fd = -1, epoll_fd = -1, program_fd = 12345;
 static uint8_t *writer;
 static size_t page_size, writer_size;
@@ -69,7 +71,7 @@ static void stop(const char *text) {
     fprintf(stderr, "EVENT HOST GUARD: %s\n", text); _exit(99);
 }
 static void reset_faults(void) {
-    info_code = new_code = attach_code = destroy_code = 0;
+    load_code = lookup_enospc = info_code = new_code = attach_code = destroy_code = 0;
     new_null = attach_null = epoll_create_code = register_code = wait_errno = consume_code = 0;
     wait_result = 1; overwrite = 0; map_fd_code = epoll_fd_code = 0; mmap_ordinal = mmap_seen = 0;
     alloc_active = 0; alloc_ordinal = alloc_seen = 0; program_fd = 12345;
@@ -103,6 +105,8 @@ void lmb_events_scenario(uint32_t scenario) {
     case GE_ATTACH_EIO: reset_faults(); ge_attach_fault(-EIO, 0); break;
     case GE_DESTROY_EIO: reset_faults(); ge_destroy_fault(-EIO); break;
     case GE_NEW_ENOMEM: reset_faults(); ge_new_fault(-ENOMEM, 1); break;
+    case GE_LOOKUP_ENOSPC: reset_faults(); lookup_enospc = 1; break;
+    case GE_LOAD_EIO: reset_faults(); load_code = -EIO; break;
     case GE_END:
         if (resources_live()) stop("end refused with live consumers");
         if (!writer) stop("end requires an owned producer");
@@ -138,7 +142,7 @@ uint64_t lmb_events_call_count(uint32_t query) {
         uint64_t n = 0; for (size_t i = 0; i < 32; i++) if (live_buffers[i]) n++; return n;
     }
 #endif
-    return query && query <= GE_BUFFER_CLOSE_ENTRY ? calls[query] : 0;
+    return query && query <= GE_OBJECT_LOAD ? calls[query] : 0;
 }
 uint64_t lmb_events_close_count(void) { return calls[GE_OBJECT_CLOSE]; }
 void ge_alloc_fault(unsigned n) { alloc_active = 1; alloc_ordinal = n; alloc_seen = 0; }
@@ -172,7 +176,8 @@ void ge_consume_fault(int code) { consume_code = code; }
 void ge_overwrite_source(int enabled) { overwrite = enabled; }
 
 int __wrap_bpf_object__load(struct bpf_object *object) {
-    CHECK(object != NULL); return 0; /* Aggregate loaded-state seam only. */
+    CHECK(object != NULL); calls[GE_OBJECT_LOAD]++;
+    return load_code; /* Aggregate loaded-state seam only. */
 }
 void __real_bpf_object__close(struct bpf_object *);
 void __wrap_bpf_object__close(struct bpf_object *object) {
@@ -183,6 +188,8 @@ int __wrap_bpf_program__fd(const struct bpf_program *program) {
     CHECK(program != NULL); return program_fd;
 }
 int __wrap_bpf_map__fd(const struct bpf_map *map) {
+    if (lookup_enospc && map && !strcmp(bpf_map__name(map), "filter"))
+        return GE_FILTER_FD;
     if (!map || strcmp(bpf_map__name(map), "events")) stop("unexpected map FD request");
     return map_fd_code ? map_fd_code : ring_fd;
 }
@@ -225,6 +232,13 @@ int __wrap_bpf_link__destroy(struct bpf_link *link) {
 
 long lmb_test_bpf_dispatch(int command, void *raw, unsigned int size) {
     union bpf_attr *attr = raw;
+    if (lookup_enospc && command == BPF_MAP_LOOKUP_ELEM && attr &&
+        size == offsetof(union bpf_attr, flags) + sizeof(attr->flags) &&
+        attr->map_fd == GE_FILTER_FD && attr->key && attr->value && !attr->flags) {
+        lookup_enospc = 0;
+        errno = ENOSPC;
+        return -1;
+    }
     if (command != BPF_OBJ_GET_INFO_BY_FD || !attr ||
         attr->info.bpf_fd != (uint32_t)ring_fd || !attr->info.info)
         stop("unscripted BPF command");

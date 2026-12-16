@@ -33,9 +33,10 @@ then call `load()` explicitly. Create the program/map view from that object
 and pass it to the factory. Each factory checks the view's configuration
 generation before acquisition, then uses that view's original native library,
 object handle and copied name. Loading does not attach. A tracepoint request
-requires a tracepoint program and explicit category/event names. Other attach
-families need separately specified interfaces. Flags must be zero; a ring
-requires a RINGBUF map, maximum 1..4096 and exactly one staging slot.
+requires a tracepoint program and explicit category/event names. The
+[probe interfaces](#typed-kernel-probes) take an explicit symbol instead.
+Flags must be zero. A ring requires a RINGBUF map, a maximum record size
+of 1..4096 bytes and exactly one staging slot.
 
 Each native child retains its parent. The Mojo owner shares the originating
 dynamic library until native teardown finishes. Moving or releasing the
@@ -103,7 +104,8 @@ test library and fixture (`LMB_PACKAGE_EVENTS_TEST_LIB` and
 pinned reader over controlled mappings. The test library is absent from runtime
 packages. These host controls do not qualify successful kernel loading,
 attachment, event production, target cleanup, multithreaded/weak-memory behavior
-or performance. Live collection retains the library's Linux >=7.0 admission floor.
+or performance. See the [support envelope](support.md) for the live bridge
+floor and the stricter minimum for the packaged demo.
 
 ## Typed kernel probes
 

@@ -187,6 +187,24 @@ def test_decode_unaligned() raises:
         assert_true(payload_matches(frame.payload, SEQ_BASE + UInt64(9)))
 
 
+def test_decode_owns_offset_payload() raises:
+    var payload = List[UInt8](length=32, fill=UInt8(0))
+    for i in range(len(payload)):
+        payload[i] = pattern_byte(i)
+    var buf = List[UInt8](length=44, fill=UInt8(0xA5))
+    write_frame(buf, 1, payload)
+    var frame = must_decode(Span(buf), 1, UInt32(40))
+    for i in range(len(buf)):
+        buf[i] = UInt8(0xFE)
+    assert_equal(buf[9], UInt8(0xFE))
+    assert_equal(frame.total_len, UInt32(40))
+    assert_equal(frame.version, UInt16(1))
+    assert_equal(frame.flags, UInt16(0))
+    assert_equal(len(frame.payload), 32)
+    for i in range(32):
+        assert_equal(frame.payload[i], pattern_byte(i))
+
+
 def test_decode_max() raises:
     var payload = List[UInt8]()
     for i in range(Int(MAX_RAW_BYTES)):
@@ -372,6 +390,7 @@ def run() raises -> Int:
     suite.test[test_decode_reserved]()
     suite.test[test_decode_length_mismatch]()
     suite.test[test_decode_unaligned]()
+    suite.test[test_decode_owns_offset_payload]()
     suite.test[test_decode_max]()
     suite.test[test_pollresult_kinds]()
     suite.test[test_short_buffer_23_24]()

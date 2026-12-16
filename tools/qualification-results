@@ -29,9 +29,13 @@ def suite_timeout(suite):
 def source_identity(repo):
     """Owning commit and dirty flag, muted to unknown and dirty."""
     try:
-        proc=subprocess.run(['git','rev-parse','HEAD'],cwd=str(repo),
+        # A nested source export can resolve its parent's HEAD. Check the
+        # owning worktree in the same bounded call as the revision.
+        proc=subprocess.run(['git','rev-parse','--show-toplevel','HEAD'],cwd=str(repo),
                             capture_output=True,text=True,timeout=10)
-        sha=proc.stdout.strip() if proc.returncode==0 else ''
+        top,sep,sha=proc.stdout.rstrip('\n').rpartition('\n')
+        if proc.returncode!=0 or not sep or os.path.realpath(top)!=os.path.realpath(repo):
+            sha=''
     except (OSError,subprocess.TimeoutExpired):
         sha=''
     if not sha:

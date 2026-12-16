@@ -50,6 +50,7 @@ run_native() {
     echo "+ ctest in $BUILD_DIR" >&2
     log="$(mktemp)"
     trap 'rm -f "$log"' EXIT
+    # By default CTest can report success when no registered tests match.
     if [ "${LMB_HOST_ONLY:-0}" = 1 ]; then
         guard="$ROOT/$BUILD_DIR/liblmb_host_guard.so"
         if [ ! -f "$guard" ]; then
@@ -61,11 +62,11 @@ run_native() {
         # Each twin launches a guarded native leaf. CTest and shell
         # orchestration do not inherit the syscall interposer. Select
         # each host check once, with the four read-only export checks.
-        (cd "$ROOT/$BUILD_DIR" && ctest --output-on-failure \
+        (cd "$ROOT/$BUILD_DIR" && ctest --no-tests=error --output-on-failure \
             -R '^(native_host_.*|exports|testfake_exports|generic_testfake_exports|generic_objectonly_exports|events_.*_exports)$') >"$log" 2>&1
         rc=$?
     else
-        (cd "$ROOT/$BUILD_DIR" && ctest --output-on-failure -E '^native_host_') >"$log" 2>&1
+        (cd "$ROOT/$BUILD_DIR" && ctest --no-tests=error --output-on-failure -E '^native_host_') >"$log" 2>&1
         rc=$?
     fi
     cat "$log"

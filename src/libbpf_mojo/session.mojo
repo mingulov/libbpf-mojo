@@ -456,11 +456,7 @@ struct Session(Movable):
         var name_field = BytesV1(
             UInt64(name_bytes.unsafe_ptr()), name_len, UInt32(0)
         )
-        var query = NameV1(
-            UInt32(1),
-            UInt32(24),
-            name_field.copy(),
-        )
+        var query = NameV1(UInt32(1), UInt32(24), name_field.copy())
         var key_len = checked_u32(len(key), OP_MAP_READ)
         var buf = List[UInt8](length=Int(capacity), fill=UInt8(0))
         var dst_span = Span(buf)
@@ -468,17 +464,21 @@ struct Session(Movable):
         var rc = self._lib.map_read(
             self._handle,
             Pointer(to=query),
-            key.unsafe_ptr(),
-            key_len,
-            dst_span.unsafe_ptr(),
-            capacity,
+            key.unsafe_ptr(), key_len,
+            dst_span.unsafe_ptr(), capacity,
             Pointer(to=required),
         )
-        if rc == ENOSPC:
-            var empty = List[UInt8]()
-            return MapReadResult(empty^, required)
         if rc != 0:
-            raise capture_error(self._lib, OP_MAP_READ, rc)
+            var error = capture_error(self._lib, OP_MAP_READ, rc)
+            if (
+                rc == ENOSPC
+                and error.operation == OP_MAP_READ
+                and error.domain == DOMAIN_BRIDGE
+                and error.code == ENOSPC
+                and required > capacity
+            ):
+                return MapReadResult(List[UInt8](), required)
+            raise error^
         var info = self.map_info(name)
         var need = info.value_size
         if info.stride != 0:

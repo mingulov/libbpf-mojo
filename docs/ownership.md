@@ -63,11 +63,14 @@ they do not qualify successful kernel loading, attachment or map access.
 
 ## Generic native links and rings
 
-`lmb_object_attach_v1` attaches one explicitly named tracepoint site and
-returns one owned link. Only the tracepoint family and a tracepoint
-program are supported by this interface; other program types fail before
-attachment. The category and event are required copied names. Each
-successful link or buffer adds one native parent reference. A failed
+`lmb_object_attach_v1` attaches one explicit site and returns one owned
+link. Tracepoints require a matching program, category and event. This
+development tree also accepts an explicit symbol for an entry or return
+kernel probe with a matching program and section. These added families
+have no live qualification for this candidate. See the [generic ABI](generic-abi-v1.md)
+for target and program checks.
+
+Each successful link or buffer adds one native parent reference. A failed
 creation unwinds only that call's resources, leaving previous children
 usable. Native link close destroys its link, nulls/frees the child and
 drops the reference even when destruction reports an error. Explicit
@@ -98,9 +101,9 @@ The two u64 size cells must be wholly disjoint from each other and the
 entire destination capacity. Validation rejection preserves those cells,
 the destination and staging. Empty success clears the size cells, including
 when the malformed skip limit is reached. EINTR is a POSIX error with
-both cells zero, no automatic retry and no destination write. Internal
-per-buffer counters obey `received = delivered + held + malformed + dropped`;
-no generic stats operation is exported. Correctly bounded ordinary polls
+both cells zero, no automatic retry and no destination write. The optional
+`lmb_buffer_stats_v1` snapshots per-buffer counters, which obey
+`received = delivered + held + malformed + dropped`. Ordinary polls
 do not consume a valid record while the slot is occupied. Host robustness
 tests deliberately exercise that callback case and count the loss.
 
@@ -185,6 +188,11 @@ ranges the ABI names: the `required` cell must lie outside
 `[key, key+key_bytes)` and `[dst, dst+capacity)`, and an
 overlap is refused with `-EINVAL` before anything is
 written. The map-name struct is not part of that check.
+
+`Session.map_read` returns a short `MapReadResult` only for
+`MAP_READ`/`BRIDGE`/`-ENOSPC` with `required` greater than the supplied
+capacity. A lookup failure with `KERNEL`/`-ENOSPC` raises `LmbError`
+instead of returning an empty value. The native ABI is unchanged.
 
 The additive `lmb_object_map_lookup_v1` and `lmb_object_map_update_v1`
 operate on the same retained generic object and require successful load.

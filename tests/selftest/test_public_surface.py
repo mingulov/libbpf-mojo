@@ -36,7 +36,7 @@ def public_names():
 class PublicSurfaceTests(unittest.TestCase):
     def test_reexports_cover_consumers(self):
         # Every name a downstream consumer needs must resolve at
-        # the top level; this is the set memveil imports today.
+        # the top level; this is the original consumer's import set.
         needed = {
             "ATTACH_TRACING", "DOMAIN_LIBBPF", "LOG_DISCARD",
             "LOG_ON_FAILURE", "OP_ATTACH", "OP_LOAD",

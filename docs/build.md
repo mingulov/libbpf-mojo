@@ -3,33 +3,78 @@
 
 This repository builds with a pinned Mojo toolchain managed by pixi, plus
 system C tooling for the native bridge. Pinned versions live in
-`toolchain.lock.json` (pixi, Mojo, ninja, make, and pkg-config are
-exact; system clang, bpftool, gcc, zlib, cmake, and dev-only Python
-carry minimum floors); the `pixi.lock` file carries authoritative
-conda package hashes.
+`toolchain.lock.json`. The `pixi.lock` file records the exact conda
+package hashes.
+
+## Mojo-only setup
+
+To decode a frame you need only the locked Mojo environment on x86-64 Linux.
+From the root of this source tree, skip the first two commands if Pixi
+0.83.0 is already on your path. Otherwise the Python installer checks the
+locked download digest and puts Pixi inside the checkout.
+
+```sh
+python3 tools/install-pixi --prefix "$PWD/.pixi/bootstrap"
+export PATH="$PWD/.pixi/bootstrap/bin:$PATH"
+pixi run --frozen mojo --version
+pixi run --frozen mojo run -I src examples/replay.mojo
+```
+
+The first run downloads missing packages. The compiler should report
+`Mojo 1.2.0 (2016d0cd)`. The [counter replay](../examples/replay.mojo)
+uses only the modules under `src/`. It does not open a native bridge or
+require BPF privileges. The expected delta is 4,096 bytes.
+
+## Using the published modules
+
+The example source is in this checkout, not in the published bundle.
+To try the same code against the released modules, download
+`libbpf-mojo-0.2.2.tar.gz` and `SHA256SUMS.txt` from
+[v0.2.2](https://github.com/mingulov/libbpf-mojo/releases/tag/v0.2.2)
+into a new `dist/try-0.2.2/` directory. From the checkout root, verify
+the checksum and extract just the Mojo source:
+
+```sh
+(
+  cd dist/try-0.2.2 &&
+  sha256sum --check SHA256SUMS.txt &&
+  tar -xzf libbpf-mojo-0.2.2.tar.gz libbpf-mojo-0.2.2/mojo
+) &&
+pixi run --frozen mojo run -I dist/try-0.2.2/libbpf-mojo-0.2.2/mojo examples/replay.mojo
+```
+
+Use the package's `mojo/` directory as the import root, not `src/`.
+For native calls, extract the full bundle and follow its README to
+select the matching bridge. The published v0.2.2 collector depends on
+`run-tracepoint.sh` to put the bundled runtimes on `LD_LIBRARY_PATH`.
+Do not expect its executable to find them directly after relocation.
+The relative RUNPATH described below applies to this development tree.
 
 ## Prerequisites
 
-- `pixi` 0.83.0 exactly, to create the Mojo environment
-  (`python3 tools/install-pixi` installs the locked release
-  after verifying its digest; see below).
-- System `clang` and `bpftool` at or above the locked floors,
-  `ninja` and `make` at the locked versions, plus `cmake` at or
-  above its floor, for the native bridge and test fixtures.
-- `libelf` headers (`libelf-dev 0.194-4`, or
-  `elfutils-libelf-devel` on Fedora), `zlib` headers at or above
-  the locked floor, and `pkg-config`, for the libbpf source build.
-  The native build verifies them with `pkg-config` and fails closed
-  when they are absent; install them with `apt-get install libelf-dev`
-  or `dnf install elfutils-libelf-devel zlib-ng-compat-devel`
-  (plus dependencies) before building native targets.
-- `python3` for development-only validation tooling.
-- `patchelf` >= 0.18.0 for the shipped collector's relative ELF RUNPATH
-  (`apt-get install patchelf` or `dnf install patchelf`). The build checks
-  its version and records it in the build receipt; it is never needed at runtime.
+For the native bridge and tests, also install:
 
-Run `pixi install` once after cloning. Every Mojo command below runs inside
-that environment; the `tools/` wrappers do this for you.
+- System `clang` >= 21.1.8 with the BPF backend, `bpftool` >= 7.6.0,
+  `gcc` >= 15.2.0 and Linux UAPI headers.
+- `cmake` >= 4.2.3, `ninja` 1.13.2, `make` 4.4.1 and
+  `pkg-config` reporting 2.5.1.
+- `libelf` and `zlib` development headers for the pinned libbpf source
+  build. Install `libelf-dev zlib1g-dev` on Ubuntu or
+  `elfutils-libelf-devel zlib-ng-compat-devel` on Fedora. The native
+  build checks for both with `pkg-config` and requires zlib >= 1.3.1.
+- Python >= 3.14.4 for development checks, not runtime collection.
+- `patchelf` >= 0.18.0 for the shipped collector's relative ELF RUNPATH.
+  The build records its version. It is not needed at runtime.
+
+Run `./tools/build --check-toolchain` before compiling. The build wrapper
+installs the frozen Pixi environment as needed. Its first native build
+also needs the pinned libbpf source tarball.
+
+On systems with multiple C toolchains, compare `cc --version` with
+`gcc --version`. The version check probes GCC, but the nested libbpf
+Makefile can select plain `cc`. If these differ, run `export CC=gcc`
+before a **fresh** build to use the checked GCC for libbpf. The bridge
+itself still uses the compiler chosen by `tools/build`.
 
 ## Standalone source archives
 
@@ -49,7 +94,7 @@ Source exports seal the declared archive inventory and record the revision
 as `unknown`; they never borrow the identity or ignore rules of an enclosing
 repository. Bind the complete source archive's hash to the generated runtime
 archive's hash when distributing a candidate. The runtime/development bundle
-contains the bridge, examples, public header and Mojo wrappers; it is not
+contains the bridge, examples, public headers and Mojo wrappers; it is not
 the full corresponding native source archive.
 
 Archive members use `SOURCE_DATE_EPOCH` when supplied: only ASCII decimal
@@ -99,7 +144,7 @@ To check retained bytes directly, run
 | `tools/test <suite>` | Suite runner; `--help` lists suites |
 | `tools/package` | Standalone artifact builder |
 | `tools/refresh-api-seals` | Explicitly reviewed source-hash refresh and read-only validation |
-| `native/` | C bridge sources and the one public ABI header |
+| `native/` | C bridge sources and the session and generic ABI headers |
 | `src/libbpf_mojo/` | Typed Mojo owners and one internal FFI module |
 | `tests/native/`, `tests/mojo/`, `tests/live/` | ABI, boundary, and live-kernel evidence |
 | `examples/` | Small owned C eBPF fixtures and Mojo consumers |
@@ -332,6 +377,14 @@ leave no recorded version anywhere.
 
 ## Compiler settings
 
+- The normal build maps the checkout root to `.` in native debug
+  information and libbpf's `src/` directory to `./libbpf/src`.
+  The packaged example object retains relative source locations in
+  DWARF and BTF. The source-export check rejects an embedded export root
+  anywhere in the runtime archive. This is not a general path scrubber:
+  builders using out-of-tree SDKs must map their own include paths too
+  (for example, `EXTRA_CFLAGS=-fdebug-prefix-map=/opt/sdk=./sdk` for
+  libbpf on a fresh build).
 - Shipped builds keep the compiler's normal safety checks enabled.
   Explicit input validation never depends on debug assertions.
 - Optimization and debug info use `-O` and `-g` levels recorded in the

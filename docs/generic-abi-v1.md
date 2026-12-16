@@ -582,11 +582,10 @@ pointers-before-state position.
 - `object_load`: no outputs; the object stays usable for
   info and close. Load is one-shot: the first attempt latches,
   so a second call reports `BRIDGE`/`-EINVAL` even when the
-  first attempt failed; reopen to try again. (v1 differs
-  deliberately: a failed `lmb_load` leaves the session
-  retryable, and only a load of an already-loaded session
-  reports `-EINVAL`.) Loading never attaches and never
-  requires a ring.
+  first attempt failed; reopen to try again. Generic loading
+  neither attaches nor requires a ring. In contrast, the
+  [session API](abi-v1.md) checks its ring configuration before
+  native loading and allows a retry after a failed `lmb_load`.
 - `program_info`: caller header plus `log` span are inputs;
   validation failure leaves the whole struct unchanged.
   Success overwrites every field (pads and reserved read

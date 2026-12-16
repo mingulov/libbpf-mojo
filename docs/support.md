@@ -6,14 +6,16 @@ live qualification until its packaged bytes pass the corresponding gates.
 
 ## Tested configuration
 
-- x86-64 Linux, kernel 6.0 or later for live collection.
+- x86-64 Linux. The following ratification records historical
+  evidence, not a current downstream dependency.
   Live bridge primitives (ratified 2026-10-31): Linux 6.0 or
   later, BTF required; this repository's privileged suite
   qualifies 7.0.0-38-generic, and MemVeil's booted matrix
   qualifies the 6.0 through 6.10 attempt rows. A version
   string is eligibility only: each capability still needs its
   own functional check and live evidence. Passive inspection
-  and offline work have no kernel floor.
+  and offline work have no BPF kernel floor. The packaged
+  tracepoint demo has a stricter Linux 7.0 minimum.
 - Shipped artifacts add packaged-binary floors on top: the
   x86-64-v2 CPU baseline and glibc >= 2.38 (recorded in
   the package manifest; see `docs/build.md`). Pure offline

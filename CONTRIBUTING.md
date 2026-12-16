@@ -1,52 +1,65 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 # Contributing
 
-## Prerequisites
+## Where to start
 
-Pinned Mojo toolchain via pixi plus system C
-tooling for the native bridge; see
-[build](docs/build.md) and
-`toolchain.lock.json`.
+Use a normal checkout with the published tags. The provenance check
+resolves the versions named in the policy and changelog. If a shallow
+clone lacks them, fetch the tags with `git fetch --tags`.
 
-## Build and test
+For a first run, try the [Mojo-only example](README.md#try-it-without-root-or-a-native-build).
+For a documentation change, check links and whitespace:
 
 ```sh
-./tools/build                    # build everything
-./tools/test --help              # list suites
-./tools/test native              # one suite
+./tools/test docs
+git diff --check
 ```
 
-Run the suites that cover a change; run the
-full gate before declaring green. Do not
-invent a Mojo test command: `tools/test` is
-the only runner. Privileged fixtures belong
-in the designated isolated environment.
+## Local checks
+
+With the [build prerequisites](docs/build.md#prerequisites) installed, these
+are the unprivileged checks in the main offline CI job:
+
+```sh
+./tools/build
+./tools/test native --host-only
+./tools/test mojo --host-only
+./tools/test runner
+./tools/test selftest
+./tools/test docs
+./tools/test provenance
+./tools/test package-consumer
+```
+
+Run the checks relevant to your change through `./tools/test`. Use
+`./tools/test --help` for the full list and the [contract bundle
+instructions](tests/contracts/README.md) for the optional schema check.
+The default native and Mojo suites include
+live cases. Run privileged fixtures only in a designated isolated environment.
+Report what you ran and what remains untested. A skip is not a pass.
+
+Some documentation and implementation files, including `README.md`, have
+reviewed source hashes in the [API inventory](docs/api-coverage.json).
+Use `./tools/refresh-api-seals --check` to detect drift and follow the
+[reviewed refresh procedure](docs/build.md#layout-and-wrappers) when needed.
+Rebuild after editing sealed inputs: packaging checks the source tree
+against its build receipt.
 
 ## Style and scope
 
-- Keep changes scoped to this repository.
-  The native ABI is owned here: layout
-  changes need matching C static assertions
-  and Mojo layout assertions plus version
-  handling, never silent reinterpretation.
-- Every first-party source file carries an
-  SPDX header. Keep application probes,
-  event meanings, correlation, and reporting
-  out: they belong to the consumer.
-- Documentation edits need link, accuracy,
-  scope, and whitespace checks, not new
-  runtime tests. Behavior changes need
-  behavior-focused tests for the affected
-  contracts.
-- All writing must stand alone: no
-  references to private plans, sibling
-  checkouts, or internal workflow.
+- Include an SPDX header in each new source file. Preserve attribution.
+- Keep application-specific probes, event meanings and reporting in the
+  consumer. Keep foreign declarations inside the library.
+- Add a failing behavioral test before fixing a bug. For prose changes,
+  check accuracy, links, scope and whitespace instead.
+- Preserve the [session ABI](docs/abi-v1.md) and
+  [generic ABI](docs/generic-abi-v1.md). Layout changes need version
+  handling, C static assertions and matching Mojo layout tests.
+- Keep builds and documentation self-contained. A separate checkout
+  should never be necessary to build the library.
 
 ## Licence acceptance
 
-Contributions are accepted under the
-repository licence (Apache-2.0 WITH
-LLVM-exception; BPF example object
-GPL-2.0-only). Only contribute material you
-have the right to license this way, and
-preserve source attribution.
+Contributions use the repository licence (Apache-2.0 WITH LLVM-exception
+by default, with GPL-2.0-only files identified by their SPDX headers).
+Only contribute material you have the right to license this way.

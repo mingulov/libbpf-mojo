@@ -38,20 +38,18 @@ soname. Compatible fixes keep `.so.1`; an ABI
 break ships `.so.2` with the old library still
 shipped until the window above expires. Clients
 that dlopen by soname keep working across
-compatible releases; clients that pin the tarball
-hash (as MemVeil does) are unaffected by any
-compatible change.
+compatible releases. Clients that pin the tarball
+hash keep the same bytes until they update the pin.
 
 ## Kernel floor
 
-Live bridge primitives work from Linux 6.0 with
-BTF ([support envelope](support.md)): this
-repository's privileged suite qualifies
-7.0.0-38-generic, and MemVeil's booted matrix
-qualifies the 6.0 through 6.10 attempt rows.
-The floor moves only with new live evidence
-plus the accompanying doc update, in either
-repository.
+Live bridge primitives require Linux 6.0 or later
+with BTF. Eligibility does not guarantee support
+for every operation or packaged example. See the
+[support envelope](support.md) for historical
+evidence and the stricter packaged demo baseline.
+Changing the floor requires new live evidence and
+a corresponding documentation update.
 
 ## Tarball upgrade, rollback, end of life
 

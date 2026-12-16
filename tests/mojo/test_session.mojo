@@ -7,12 +7,14 @@ which follows the independent privilege probe deterministically.
 """
 from std.ffi import external_call
 from std.os import getenv
+from std.pathlib import Path
 from std.sys import exit
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
 
 from libbpf_mojo import (
     ATTACH_TRACEPOINT,
     DOMAIN_BRIDGE,
+    DOMAIN_KERNEL,
     DOMAIN_LIBBPF,
     OP_ATTACH,
     OP_LOAD,
@@ -23,7 +25,7 @@ from libbpf_mojo import (
     OP_POLL,
     MapInfoV1,
 )
-from libbpf_mojo.error import EBUSY, EINVAL, ENOENT, EPERM, LmbError
+from libbpf_mojo.error import EBUSY, EINVAL, ENOENT, ENOSPC, EPERM, LmbError
 from libbpf_mojo.session import (
     AttachSpec,
     BridgeStats,
@@ -369,6 +371,50 @@ def test_load_valid_branches_privilege() raises:
     must_close(s^)
 
 
+def check_load_ring_configuration(ring: String) raises:
+    # Parse a real ELF, but refuse every native load in the scripted seam.
+    var elf = Path(getenv("LMB_GENERIC_EVENTS_FIXTURE")).read_bytes()
+    var path = getenv("LMB_EVENTS_TESTFAKE_LIB")
+    var s = Session.open_with_lib(Span(elf), ring, UInt32(4096), path)
+    var reset = s._lib._handle.get_function[NoneType]("lmb_events_reset")
+    var scenario = s._lib._handle.get_function[NoneType]("lmb_events_scenario")
+    var query = s._lib._handle.get_function[UInt64]("lmb_events_call_count")
+    reset()
+    scenario(UInt32(12))  # GE_LOAD_EIO
+    for attempt in range(1, 3):
+        var raised = False
+        try:
+            s.load()
+        except e:
+            var code = ENOENT if ring == "missing" else EINVAL
+            if ring == "events":
+                code = Int32(-5)  # EIO from the guarded native load.
+            assert_equal(e.operation, OP_LOAD)
+            assert_equal(e.domain, DOMAIN_LIBBPF if ring == "events" else DOMAIN_BRIDGE)
+            assert_equal(e.code, code)
+            raised = True
+        assert_true(raised)
+        var native_loads = UInt64(attempt if ring == "events" else 0)
+        assert_equal(query(UInt32(29)), native_loads)  # GE_OBJECT_LOAD
+        assert_equal(query(UInt32(8)), UInt64(attempt))  # GE_OBJECT_CLOSE
+        assert_equal(query(UInt32(3)), UInt64(0))  # GE_NEW: no ring consumer
+    s.close()
+    assert_equal(query(UInt32(8)), UInt64(2))
+    assert_true(s.is_closed())
+
+
+def test_load_refuses_missing_ring_before_native_load() raises:
+    check_load_ring_configuration("missing")
+
+
+def test_load_refuses_non_ring_map_before_native_load() raises:
+    check_load_ring_configuration("filter")
+
+
+def test_load_preserves_native_failure_for_a_valid_ring() raises:
+    check_load_ring_configuration("events")
+
+
 def test_attach_unloaded() raises:
     var elf = read_fixture_elf()
     var s = must_open(Span(elf))
@@ -443,6 +489,46 @@ def test_map_unloaded() raises:
     assert_equal(ops[1], OP_MAP_READ)
     assert_equal(ops[2], OP_MAP_WRITE)
     must_close(s^)
+
+
+def test_map_read_distinguishes_lookup_enospc() raises:
+    # The host library intercepts load and lookup; no BPF operation is sent.
+    var elf = Path(getenv("LMB_GENERIC_EVENTS_FIXTURE")).read_bytes()
+    var s = Session.open_with_lib(
+        Span(elf), "events", UInt32(4096), getenv("LMB_EVENTS_TESTFAKE_LIB")
+    )
+    var reset = s._lib._handle.get_function[NoneType]("lmb_events_reset")
+    reset()
+    var scenario = s._lib._handle.get_function[NoneType]("lmb_events_scenario")
+    var query = s._lib._handle.get_function[UInt64]("lmb_events_call_count")
+    scenario(UInt32(2))  # GE_BEGIN: owned synthetic ring.
+    try:
+        var key = List[UInt8](length=4, fill=0)
+        var short: MapReadResult
+        try:
+            s.load()
+            short = s.map_read("filter", Span(key), UInt32(3))
+        except e:
+            raise Error("scripted short read failed: " + String(e))
+        assert_true(short.is_short())
+        assert_equal(short.required, UInt32(4))
+        assert_equal(len(short.data), 0)
+
+        scenario(UInt32(11))  # GE_LOOKUP_ENOSPC: same code, kernel domain.
+        var raised = False
+        try:
+            _ = s.map_read("filter", Span(key), UInt32(4))
+        except e:
+            assert_equal(e.operation, OP_MAP_READ)
+            assert_equal(e.domain, DOMAIN_KERNEL)
+            assert_equal(e.code, ENOSPC)
+            raised = True
+        assert_true(raised)
+    finally:
+        s.close()
+        scenario(UInt32(10))  # GE_END
+    assert_equal(query(UInt32(19)), UInt64(0))  # GE_FAILURES
+    assert_true(s.is_closed())
 
 
 def test_poll_range_errors() raises:
@@ -564,6 +650,9 @@ def run() raises -> Int:
     suite.test[test_close_then_use]()
     suite.test[test_poll_range_errors]()
     suite.test[test_load_garbage]()
+    suite.test[test_load_refuses_missing_ring_before_native_load]()
+    suite.test[test_load_refuses_non_ring_map_before_native_load]()
+    suite.test[test_load_preserves_native_failure_for_a_valid_ring]()
     if getenv("LMB_HOST_ONLY") == "1":
         print("NOT_RUN test_load_valid_branches_privilege: host-only scope")
     else:
@@ -571,6 +660,7 @@ def run() raises -> Int:
     suite.test[test_attach_unloaded]()
     suite.test[test_attach_empty]()
     suite.test[test_map_unloaded]()
+    suite.test[test_map_read_distinguishes_lookup_enospc]()
     suite.test[test_detach_fresh]()
     suite.test[test_destruction_no_close]()
     suite^.run()

@@ -14140,23 +14140,23 @@
     "sources": [
       {
         "path": "README.md",
-        "sha256": "d22906adea0a2c0e54454971a91f0e36ec708f3a661346dd11d9369691ff0694"
+        "sha256": "0968145719cacb1275a3b9ff4fbeaee1bf2f7803cce30267b2f1cfb9a5d298ca"
       },
       {
         "path": "docs/abi-v1.md",
-        "sha256": "59bc3bafec35848cc9004f88aed78e2a0d70937cd74c7d21f7073bb0e1f57f75"
+        "sha256": "4ec39e9cbe4f80bf84dd7f2e4f366bcf7e1be496e2664645646437f969b9825a"
       },
       {
         "path": "docs/build.md",
-        "sha256": "4c0180ff46b0e88f9adcab402eb875363d5ffd310f131ef2870bd682a99790d2"
+        "sha256": "b4912cc69dfbda891d499f0bdb096d620d84942842a1c88f7f5523ffb583f2ac"
       },
       {
         "path": "docs/generic-abi-v1.md",
-        "sha256": "58bbc8cf1b9c1f5bdb932897beb902085e87bb0f11fc93cc81219a55bc1e6fd2"
+        "sha256": "7e1042e7f7a0360ba497f9826d96d9286cd583fea7d5077afc05cc475ae93a9d"
       },
       {
         "path": "docs/links-and-ring.md",
-        "sha256": "d3ca28ac9560049e1195530515f9b760b319cc409308745c38168fa8bbd7939b"
+        "sha256": "7a470f5f24b003a9f96545c7da2e23d50ab8f57c24e906383990a26265bb8e32"
       },
       {
         "path": "docs/maps-and-test-run.md",
@@ -14164,15 +14164,15 @@
       },
       {
         "path": "docs/ownership.md",
-        "sha256": "a7d18191702cbf05bf70fef91178cb8fee02bb254b88642fae5f2df5e1bd3ca0"
+        "sha256": "a209f65c502fac07351bcad6bb181148725348d9c2d62687b0b370ff86f7cdd1"
       },
       {
         "path": "docs/support.md",
-        "sha256": "0b809c3e60d68fcc5d248215b871afc32f7f918f039b92c3b32ce93121543171"
+        "sha256": "a0b21b3983021b0bd76852e4b61560b06a9e07f33389b36101c6bdec9c057cf1"
       },
       {
         "path": "native/CMakeLists.txt",
-        "sha256": "78d4f5a87e65ba3088a0142e1ce6575f142591948712ffd604ab3da34182d7c9"
+        "sha256": "5e5c43e25f714d639ec92bf0b2d712f5f91eda8ece06ed18717772876eb10e32"
       },
       {
         "path": "native/include/libbpf_mojo.h",
@@ -14232,7 +14232,7 @@
       },
       {
         "path": "native/src/session.c",
-        "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c"
+        "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb"
       },
       {
         "path": "src/libbpf_mojo/__init__.mojo",
@@ -14244,7 +14244,7 @@
       },
       {
         "path": "src/libbpf_mojo/batch.mojo",
-        "sha256": "9aca31c4aece034498916ae5baf97a5f50f2cdd80bbc4bab95fcd84fec4a8eb4"
+        "sha256": "6709f07851ae716b9c31e8c140027149c19f970c7bb5c1f68dfd351ca2292c26"
       },
       {
         "path": "src/libbpf_mojo/buffer.mojo",
@@ -14272,7 +14272,7 @@
       },
       {
         "path": "src/libbpf_mojo/session.mojo",
-        "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126"
+        "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7"
       },
       {
         "path": "tests/fixtures/bpf/probe_lifecycle.bpf.c",
@@ -14340,7 +14340,7 @@
       },
       {
         "path": "tests/package/test_source_export.py",
-        "sha256": "441b0c48c97e0bd1ea65dd3b8c16d9325f920333aedf78aca537d8ee55ea64f8"
+        "sha256": "18c9ac98432d1e6130d4a37a60825106cf0114779ebbc3c2478ce7bf86f08761"
       },
       {
         "path": "tests/support/check_generic_testfake_exports.sh",
@@ -14352,7 +14352,7 @@
       },
       {
         "path": "tests/support/generic_events_host.c",
-        "sha256": "f4e9f889ce1d285bf9cb6ea9e1e16d973bf1083674929336a7884217cdd59f9f"
+        "sha256": "e0674f3536fdd0040fb1697b5e4f339d09d283e002b916d80ce8670fde081866"
       },
       {
         "path": "tests/support/lmb_generic_testfake.map",
@@ -14380,7 +14380,7 @@
       },
       {
         "path": "tools/test",
-        "sha256": "149f5b7a7d78ab26520fc4322b00421564d88014669c795b047fb735682ae977"
+        "sha256": "808e5ee7273834bddb5ce1b00fc3494bbe1546a67189bcc984e602bc4ed4e06c"
       }
     ]
   },
@@ -52820,7 +52820,7 @@
           {
             "end_line": 203,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "0a0b223e93ea24a5a861b1044669e75be1fb086e6dba6954ff71daf8e8275b01",
             "start_line": 202,
             "symbol": "bpf_link__destroy"
@@ -52860,8 +52860,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -56154,7 +56154,7 @@
           {
             "end_line": 157,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "65c5d6786ade56e30765dbafdf235e052a206f2bd5dd0685e931dc0ab3d21624",
             "start_line": 157,
             "symbol": "bpf_map__fd"
@@ -56162,7 +56162,7 @@
           {
             "end_line": 407,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "3c105531926d6e43c2f32045cd981a9b6484a14f3951c0aa2cf332073c841812",
             "start_line": 407,
             "symbol": "bpf_map__fd"
@@ -56170,7 +56170,7 @@
           {
             "end_line": 444,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "8bd07e2bddea327bce532a463e5f26c16be7aea513c7138d5d6ee3cd21f9c6c0",
             "start_line": 444,
             "symbol": "bpf_map__fd"
@@ -56220,8 +56220,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -56838,7 +56838,7 @@
           {
             "end_line": 315,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "d4d15eed3af5505733ced341e5db0bff50460e231541edfedb5e2383210a9abc",
             "start_line": 315,
             "symbol": "bpf_map__key_size"
@@ -56846,7 +56846,7 @@
           {
             "end_line": 390,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "239675e0ec369a474e47720efde51ba8014c965e742b5fa33eeb64c09e2f70eb",
             "start_line": 390,
             "symbol": "bpf_map__key_size"
@@ -56854,7 +56854,7 @@
           {
             "end_line": 430,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "67337ef89758402d02ad50cd180a5bc303a38d58526743bf09e3f3dc6c5d8575",
             "start_line": 430,
             "symbol": "bpf_map__key_size"
@@ -56904,8 +56904,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -57210,7 +57210,7 @@
           {
             "end_line": 318,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "8ba59d9e3ff506c286513edefc9326fb1a58bfbb420396052b48db63d8b39360",
             "start_line": 318,
             "symbol": "bpf_map__map_flags"
@@ -57248,8 +57248,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -57329,7 +57329,7 @@
           {
             "end_line": 317,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "235a0d443d305ee07ac9187333cfc7259f3bd7346cabd7d2a558e082507925a1",
             "start_line": 317,
             "symbol": "bpf_map__max_entries"
@@ -57367,8 +57367,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -58648,7 +58648,7 @@
           {
             "end_line": 139,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "a6488ab0fbfff9c89991ae018061984fdf2ea3bafad63be98bd0e17bf98a2a6f",
             "start_line": 139,
             "symbol": "bpf_map__set_pin_path"
@@ -58686,8 +58686,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -58946,7 +58946,7 @@
           {
             "end_line": 314,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "868b03a8634f89f30576a7afa5428d223feed1f7403368662ca8500fbbd2df65",
             "start_line": 314,
             "symbol": "bpf_map__type"
@@ -58954,7 +58954,7 @@
           {
             "end_line": 330,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "e09ca914705ccff4f24cfcc1c06694b5208f7c3ab210f9ec5c05b4b1ffcadc8d",
             "start_line": 330,
             "symbol": "bpf_map__type"
@@ -59013,8 +59013,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -59256,7 +59256,7 @@
           {
             "end_line": 316,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "367fe0207a066eb4a9e8ef18bf1fa4e5b5027c1f98e03305c3370088410410ed",
             "start_line": 316,
             "symbol": "bpf_map__value_size"
@@ -59264,7 +59264,7 @@
           {
             "end_line": 331,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "89b29da70399ea6bc8459f8e28a0a29fcd136592fc80a1226f495bef8f887955",
             "start_line": 331,
             "symbol": "bpf_map__value_size"
@@ -59314,8 +59314,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -62238,7 +62238,7 @@
           {
             "end_line": 142,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "acde93c69c8e359d5ba893185718c2b8d1014d4b7292aad05f758363d1f76baa",
             "start_line": 142,
             "symbol": "bpf_object__close"
@@ -62246,7 +62246,7 @@
           {
             "end_line": 142,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "acde93c69c8e359d5ba893185718c2b8d1014d4b7292aad05f758363d1f76baa",
             "start_line": 142,
             "symbol": "bpf_object__close"
@@ -62254,7 +62254,7 @@
           {
             "end_line": 142,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "acde93c69c8e359d5ba893185718c2b8d1014d4b7292aad05f758363d1f76baa",
             "start_line": 142,
             "symbol": "bpf_object__close"
@@ -62262,7 +62262,7 @@
           {
             "end_line": 231,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "48527897af086dcd568031efbd5a36ea65d1c9aa3020461f8d8e75d849c2c9ae",
             "start_line": 231,
             "symbol": "bpf_object__close"
@@ -62308,8 +62308,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -62636,7 +62636,7 @@
           {
             "end_line": 149,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "77fa54e78d6a6275f478f8765f8d15fb211086d577ad8295fcac5fe42c53fa31",
             "start_line": 149,
             "symbol": "bpf_object__find_map_by_name"
@@ -62644,7 +62644,7 @@
           {
             "end_line": 267,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "94222bd755461ddf3b4199c8aded89ef515577626954a986bf79842ebb96c395",
             "start_line": 267,
             "symbol": "bpf_object__find_map_by_name"
@@ -62704,8 +62704,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -62944,8 +62944,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -63278,7 +63278,7 @@
           {
             "end_line": 140,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "6091f9c2554dcb62411bc7872397d8c5ac1a100433ff84e6f21adbfc61743162",
             "start_line": 140,
             "symbol": "bpf_object__load"
@@ -63316,8 +63316,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -63538,7 +63538,7 @@
           {
             "end_line": 138,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "186a74d08a0a66dde8656492bf8956d25e5e6e43d9a3725ed9d6144ead14d9c4",
             "start_line": 138,
             "symbol": "bpf_object__next_map"
@@ -63567,8 +63567,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -68850,8 +68850,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -69483,8 +69483,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "probe lifecycle"
           }
@@ -71518,8 +71518,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -73855,8 +73855,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -83708,7 +83708,7 @@
           {
             "end_line": 125,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "749d83a160fdecf58d8872d2aa29ae59ebe8af6515e8b36f34507696e8f68f37",
             "start_line": 125,
             "symbol": "libbpf_get_error"
@@ -83765,8 +83765,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -84008,7 +84008,7 @@
           {
             "end_line": 306,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "546950a8d8b99624a7086d50208a36f6e08109c263e02699b7fae0a2d52c68b3",
             "start_line": 306,
             "symbol": "libbpf_num_possible_cpus"
@@ -84016,7 +84016,7 @@
           {
             "end_line": 306,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "546950a8d8b99624a7086d50208a36f6e08109c263e02699b7fae0a2d52c68b3",
             "start_line": 306,
             "symbol": "libbpf_num_possible_cpus"
@@ -84066,8 +84066,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -84683,7 +84683,7 @@
           {
             "end_line": 37,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "11453dc57cb930ddb98d5bbba652988f660dfceb5ea6efc318ecd0f4579ca296",
             "start_line": 37,
             "symbol": "libbpf_set_print"
@@ -84721,8 +84721,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -86720,8 +86720,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -86839,8 +86839,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -86920,7 +86920,7 @@
           {
             "end_line": 229,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "b61d86f3b5ebf31b77311e8b13760f50bbb8709e547e31e0eafb038cda4d1e50",
             "start_line": 229,
             "symbol": "ring_buffer__free"
@@ -86958,8 +86958,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
@@ -87057,7 +87057,7 @@
           {
             "end_line": 158,
             "path": "native/src/session.c",
-            "sha256": "f69db1a45825d471151b066a74c9619f130418ec8ef6eabfcccd5c48cb8a5b8c",
+            "sha256": "27ec248238ee010a5027c28b30f8c1b8a6cde29baba462936e49c889833a89cb",
             "span_sha256": "06341a6d4e4ff14b089a7f6671d43d98711391f0f2237011ee67ddcdce59aafc",
             "start_line": 158,
             "symbol": "ring_buffer__new"
@@ -87095,8 +87095,8 @@
           {
             "end_line": 589,
             "path": "src/libbpf_mojo/session.mojo",
-            "sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
-            "span_sha256": "f4c4c06c4c850a57ef3745eaef5b60c37c28208e7aeefad23a4a2e8c332c0126",
+            "sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
+            "span_sha256": "86491e4660b532ce08460822e6b47e52277ed1d8df094b930a2cb033cc43cac7",
             "start_line": 1,
             "symbol": "session"
           }
