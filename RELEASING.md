@@ -1,12 +1,25 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 # Releasing
 
-Releases are cut by tag from a clean tree.
-The `release` workflow (`.github/workflows/release.yml`)
-does the rest; this file states the order so a
-human can follow and audit it.
+## Before any tag
 
-## Tag and publish
+**Do not push a release tag for a source-only preview.** A matching
+version tag starts publication of the runtime bundle. The workflow
+attests that bundle and its checksum file. It does not publish the
+corresponding source archive or bind its digest to the runtime.
+
+The [source-export test](tests/package/test_source_export.py) checks
+that a fresh export builds and can be consumed. It does not prove that
+a separately prepared source archive is the one you reviewed.
+
+Use a clean checkout. Before distributing a runtime, retain and verify
+its exact [corresponding source](docs/build.md#standalone-source-archives).
+Bind both SHA-256 digests to the reviewed revision and the dependency
+source and license identities required by [policy](docs/policy.md).
+Hold the tag until the delivery and verification path has been tested.
+A branch checksum alone cannot establish what a later tag build produced.
+
+## Current tag workflow
 
 1. Set the new version in the manifest,
    docs and test pins. Check the expected

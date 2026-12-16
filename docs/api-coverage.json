@@ -14144,7 +14144,7 @@
       },
       {
         "path": "docs/abi-v1.md",
-        "sha256": "4ec39e9cbe4f80bf84dd7f2e4f366bcf7e1be496e2664645646437f969b9825a"
+        "sha256": "d7acb18ff3fcc682fc338b51309279a7f2caf4101d3a0919a6e19296f761906a"
       },
       {
         "path": "docs/build.md",
@@ -14152,7 +14152,7 @@
       },
       {
         "path": "docs/generic-abi-v1.md",
-        "sha256": "7e1042e7f7a0360ba497f9826d96d9286cd583fea7d5077afc05cc475ae93a9d"
+        "sha256": "f6284fb49357f61d62a8548ecd77c7d0d2c2d0ad62b0ab2827055c5f42abf4a0"
       },
       {
         "path": "docs/links-and-ring.md",
@@ -14168,7 +14168,7 @@
       },
       {
         "path": "docs/support.md",
-        "sha256": "a0b21b3983021b0bd76852e4b61560b06a9e07f33389b36101c6bdec9c057cf1"
+        "sha256": "d38b906a2930fe7ede8c10b2c5a8bf3534fcfa15c34d53e1a7fd3023315edde5"
       },
       {
         "path": "native/CMakeLists.txt",

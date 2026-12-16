@@ -58,8 +58,8 @@ independent contracts):
 | 0 | u32 | `abi_version` | Must be 1 |
 | 4 | u32 | `struct_size` | Must equal `sizeof` the struct |
 
-A wrong version, a short struct, or a struct that fails its own size check
-is refused before any other validation. Offsets below assume the header.
+A wrong version or size is refused. `lmb_open` checks the output slot
+before it validates the options header. Offsets below assume the header.
 
 ## Common byte string
 
@@ -91,9 +91,16 @@ struct lmb_options_v1 {
 };                             /* size 40, align 8 */
 ```
 
-`lmb_open` copies the ELF bytes, the options, and the ring name into owned
-storage, and clears `*out` before any fallible work. One ring map per
-session; one owned staging slot for a retained 4,096-byte record.
+Pass `lmb_open` the address of an empty handle slot. It must not overlap
+the ELF bytes, options or ring name. Overlap returns `BRIDGE` / `-EINVAL`
+without writing to the slot. A valid slot is cleared before the remaining
+checks and stays null on failure.
+
+The ELF must be nonempty and at most 16 MiB (`LMB_MAX_ELF_BYTES`).
+With otherwise valid inputs, a larger size reports `POSIX` / `-ENOMEM`
+even if memory is available. Open copies the ELF bytes and ring name,
+saves the byte limit and defers parsing until load. Each session has
+one ring map and one staging slot for a record of up to 4,096 bytes.
 
 ## Attach sites
 
@@ -330,9 +337,10 @@ same calling thread. One calling thread owns a handle initially.
 Domains name the failing call layer: direct libc/syscall failures are
 `POSIX`, libbpf API failures (including syscalls libbpf makes
 internally) are `LIBBPF`, direct BPF syscalls through `<bpf/bpf.h>`
-are `KERNEL`, and bridge validation/capacity decisions are `BRIDGE`.
-The original signed code is always preserved; `-ENOSPC` from bridge
-capacity checks reports domain `BRIDGE`.
+are `KERNEL`. Bridge validation and capacity checks normally report
+`BRIDGE`, including `-ENOSPC` for a short output buffer. The open-time
+ELF size limit (16 MiB) reports `POSIX` / `-ENOMEM` instead. The original
+signed code is always preserved.
 
 An inspection call with an invalid output header fails without replacing
 the stored record; inspection failures have no operation discriminant of

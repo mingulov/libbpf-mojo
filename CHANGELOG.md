@@ -29,9 +29,11 @@ Changes since v0.2.2. The earlier 0.2.3 candidate was never released.
 - Copy each validated frame payload into owned storage in one operation.
   The source buffer can still be reused immediately. Try the
   [offline replay](examples/replay.mojo) without loading anything.
-- Align top-level imports and diagnostics, bound allocations, refuse
-  privileged environment overrides, and treat a null close cell as a
-  successful no-op.
+- Limit each ELF input to 16 MiB and each generic object to 4,096 programs.
+  With otherwise valid inputs, exceeding either limit reports POSIX
+  `-ENOMEM` even if memory is available.
+- Align top-level imports and diagnostics, refuse privileged environment
+  overrides by default, and treat a null close cell as a successful no-op.
 
 ### Packaging and support
 
