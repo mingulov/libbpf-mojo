@@ -127,20 +127,41 @@ class ReleaseScope(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode == 0, not edit, result.stderr)
 
-    def test_no_workflow_can_publish_or_run_on_a_source_tag(self):
+    def test_no_ordinary_workflow_can_publish_or_run_on_a_source_tag(self):
         for workflow in sorted(WORKFLOWS.glob("*.y*ml")):
+            if workflow.name == "source-release.yml":
+                continue
             with self.subTest(workflow=workflow.name):
                 text = workflow.read_text()
                 self.assertIn("\non:\n  push:\n    branches:", text)
                 self.assertIn("\npermissions:\n  contents: read\n", text)
                 self.assertNotRegex(text, r"(?m)^[ \t]*tags(?:-ignore)?:")
                 self.assertNotRegex(text, r"(?m)^[ \t]*[a-z-]+: write$")
-                for forbidden in ("gh release", "attest-build-provenance",
+                for forbidden in ("gh release", "actions/attest@", "attest-build-provenance",
                                   "${{ secrets.", "publish-release", "pull_request_target"):
                     self.assertNotIn(forbidden, text)
                 self.assertNotRegex(text, r"(?m)^ +(?:- )?uses: \.\.")
         self.assertFalse((WORKFLOWS / "release.yml").exists(),
                          "legacy tag-triggered runtime publisher is present")
+
+    def test_source_release_is_the_only_manual_writer_and_carries_one_artifact_id(self):
+        path = WORKFLOWS / "source-release.yml"
+        self.assertTrue(path.is_file(), "approved CI release workflow is missing")
+        text = path.read_text()
+        events = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"^  ([a-z_]+):", events, re.M), ["workflow_dispatch"])
+        self.assertIn("\npermissions: {}\n", text)
+        self.assertIn("\n    environment: source-release\n", text)
+        self.assertEqual(text.count("      contents: write"), 1)
+        self.assertEqual(text.count("      attestations: write"), 1)
+        self.assertEqual(text.count("      id-token: write"), 1)
+        self.assertEqual(text.count("actions/attest@"), 1)
+        artifacts = text.count("artifact-ids: ${{ needs.prepare.outputs.artifact_id }}")
+        self.assertEqual(artifacts, 2)
+        self.assertIn("needs: [prepare, attest]", text)
+        self.assertNotIn("./tools/package", text)
+        self.assertNotIn("releases/upload", text)
+        self.assertIn("source-release.yml", text)
 
     def test_source_rehearsal_uses_same_local_builder_as_release_runbook(self):
         text = (WORKFLOWS / "passive.yml").read_text()

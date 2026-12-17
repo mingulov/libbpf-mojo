@@ -39,24 +39,75 @@ procedure or from successful runtime-rehearsal CI.
    source bytes differently). GitHub’s automatic archives are **not** the
    tested, checksummed asset.
 
-## Publish later, only with maintainer approval
+## Publish later through GitHub Actions
 
-The repository has **no publishing workflow**. Ordinary GitHub workflows
-are branch/PR validations with read-only tokens. Tagging the reviewed
-revision does not create a release or publish any assets. **Never tag an
+Ordinary push/PR workflows are read-only and do not attest or publish.
+A version-tag push alone does not run the source publisher. **Never tag an
 older commit** with the removed runtime publisher, because a tag push can
 use workflow definitions from the tagged revision. Before any tag, verify
-that the exact commit no longer has `.github/workflows/release.yml` and
-that every required check passed on those bytes. Do not dispatch
-workflows from old refs.
+that the selected green main commit contains
+`.github/workflows/source-release.yml` and no `.github/workflows/release.yml`.
 
-With separate maintainer approval, the maintainer may create the version
-tag for the exact verified commit, create a **draft prerelease** in GitHub,
-paste the reviewed notes and attach exactly the two verified source assets.
-Verify the tag target and draft’s asset names and checksum before
-publication. If that tag/release or those asset names already exist, stop
-and review instead of replacing them. Do not use an automatic release
-action or a branch package artifact.
+These are separate, explicit maintainer steps, not branch rehearsal:
+
+1. In GitHub, create an enabled ruleset for the exact tag `v0.3.0` that
+   prevents replacement or deletion. Set up the environment
+   `source-release`: choose **Selected branches and tags**, allow only
+   the **tag** `v0.3.0`, and list repository owner `mingulov` as a
+   required reviewer. This repository expects the owner to dispatch and
+   approve, so permit self-review for this environment; the publishing
+   job independently checks GitHub's actual review record. Disable
+   administrator bypass. An absent, implicitly created, or unprotected
+   environment does not suffice.
+2. With publication separately authorized, create the protected tag at
+   the reviewed 40-character main commit SHA after offline, package,
+   privileged and passive-first-use CI all pass. Check that the tag resolves
+   to that exact commit and that no GitHub Release or draft already uses it.
+   Use your normal signing procedure if you sign release tags.
+3. From the repository owner account, open **Actions → source release
+   0.3.0 → Run workflow** on ref `v0.3.0`, supply `expected_commit` and
+   type `publish 0.3.0 source-only` for `authorization`. Alternatively,
+   with `REVIEWED_SHA` set to the full verified commit:
+
+   ```sh
+   gh workflow run source-release.yml --repo mingulov/libbpf-mojo --ref v0.3.0       -f expected_commit="$REVIEWED_SHA" -f authorization='publish 0.3.0 source-only'
+   ```
+
+4. Review the Ubuntu/Fedora archive-acceptance and attestation steps.
+   Approve the `source-release` deployment from the same owner account
+   only if their evidence is correct. The isolated final job receives the
+   already tested two files, not a rebuild. It verifies both GitHub artifact
+   attestations, stages a draft, compares both GitHub asset digests to the
+   prepared bytes, and then publishes the prerelease. It never replaces an
+   existing release or writes tags. If a failure leaves a draft, review it
+   before any new action; do not rerun or overwrite it.
+
+GitHub attests the source archive and checksum, not a Modular SDK, compiler
+or resulting locally built native binary. No attestation is published for a
+branch rehearsal. A legitimate release run is needed to demonstrate real
+OIDC issuance, signing, environment review and publication.
+
+## Verify the published source and its attestation
+
+Use an up-to-date [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify)
+authenticated to GitHub. From an empty directory, with `REVIEWED_SHA` set
+to the independently reviewed full commit:
+
+```sh
+repo=mingulov/libbpf-mojo
+tag=v0.3.0
+archive=libbpf-mojo-0.3.0-source.tar.gz
+gh release download "$tag" --repo "$repo" --pattern "$archive" --pattern SHA256SUMS.txt
+for asset in "$archive" SHA256SUMS.txt; do
+  gh attestation verify "$asset" --repo "$repo"     --signer-workflow "$repo/.github/workflows/source-release.yml"     --source-ref "refs/tags/$tag" --source-digest "$REVIEWED_SHA"     --deny-self-hosted-runners || exit 1
+done
+sha256sum --strict --check SHA256SUMS.txt
+```
+
+Stop if either signature check or the checksum check fails. Verify the
+source SHA from GitHub and your reviewed commit record, never solely from
+the file being verified. The GitHub-generated source ZIP/tar links are
+not the tested project asset.
 
 ## Runtime rehearsal is still separate
 
