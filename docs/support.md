@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
-# Support envelope (0.3.0 development candidate, ABI v1)
+# Support envelope (0.3.0 source prerelease, ABI v1)
 
-The candidate retains the historical evidence below; it has no new exact-artifact
-live qualification until its packaged bytes pass the corresponding gates.
+The source distribution retains the historical runtime evidence below. It
+does not ship a new compiled artifact or establish new live compatibility.
 
 ## Source-tree entry points
 

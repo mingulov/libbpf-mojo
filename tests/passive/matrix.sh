@@ -44,5 +44,19 @@ for tree in checkout archive; do
     fi
     grep -Fx 'FAIL bpftool: command not found: bpftool' "$HOME/$tree-full.log"
     grep -Fx 'FAIL patchelf: command not found: patchelf' "$HOME/$tree-full.log"
+    if [[ "$tree" == archive ]]; then
+        # Independently supplied SDK path: activation provisions the same
+        # compiler, but the documented commands run Mojo directly, not the
+        # repository wrapper or Pixi as the Mojo command.
+        python3 tests/passive/no-kernel.py pixi run --frozen bash -ec '
+            set -o pipefail
+            mojo run -I src examples/replay.mojo |
+                grep -Fx "Bytes processed: 9007199254740993 -> 9007199254745089 (delta: 4096)"
+            mojo run -I src examples/inspect/main.mojo "$PWD/build/passive/libbpf_mojo.so.1" \
+                "$PWD/examples/inspect/demo.elf" inspect_demo |
+                grep -Fx "program=inspect_demo type=6 instructions=2"
+        '
+        echo "PASS: Git-free archive with directly invoked, separately activated SDK"
+    fi
     echo "PASS: $tree replay, selected-CC bridge, warm rebuild, default/relocated input, refusals; BPF/perf forbidden"
 done

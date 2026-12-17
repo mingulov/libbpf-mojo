@@ -8,10 +8,13 @@ calls libbpf. This independent project does not compile Mojo to eBPF.
 MojoBPF is a separate compiler, not a dependency. See its
 [v1.0.2 XDP counter example](https://github.com/mingulov/mojobpf/tree/v1.0.2/examples/xdp_counter).
 
-**Published version:** [v0.2.2](https://github.com/mingulov/libbpf-mojo/releases/tag/v0.2.2).
-**This tree:** 0.3.0 in development. Its entry and return kernel probes are
-not in v0.2.2 and have no live qualification for this candidate.
-See the [changelog](CHANGELOG.md) and [support matrix](docs/support.md).
+**Published runtime bundle:** [v0.2.2](https://github.com/mingulov/libbpf-mojo/releases/tag/v0.2.2).
+**0.3.0 distribution:** source only. The development branch prepares this
+version; check the [release page](https://github.com/mingulov/libbpf-mojo/releases)
+for actual publication. Use the [source archive instructions](docs/build.md#standalone-source-archives)
+and obtain the Mojo SDK from Modular. No 0.3.0 runtime bundle, wheel or SDK is
+part of this distribution. See [release notes](release-notes/0.3.0.md) and
+the [support envelope](docs/support.md) for what was and was not tested.
 
 ## Try it without root or a native build
 
@@ -38,7 +41,7 @@ needs no libbpf installation, C build or kernel BPF access. You can also
 ## Inspect a real ELF, without loading it
 
 With Pixi and the [small native build prerequisites](docs/build.md#passive-inspection)
-installed, run from this development checkout or its source archive:
+installed, run from this development checkout or the corresponding source archive:
 
 ```sh
 ./tools/inspect

@@ -1,14 +1,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 # Changelog
 
-Releases are `vX.Y.Z` git tags with GitHub
-Releases carrying the tarball plus checksums
+Releases use `vX.Y.Z` git tags. The 0.3.0 GitHub prerelease
+contains a source archive plus checksums when published
 (see [releasing](RELEASING.md)). Consumers
 pin the exact version plus tarball hash.
 Entries name user-visible changes only;
 commit history has the rest.
 
-## 0.3.0 development candidate
+## 0.3.0 source-only prerelease
 
 Changes since v0.2.2. The earlier 0.2.3 candidate was never released.
 
@@ -35,7 +35,19 @@ Changes since v0.2.2. The earlier 0.2.3 candidate was never released.
 - Align top-level imports and diagnostics, refuse privileged environment
   overrides by default, and treat a null close cell as a successful no-op.
 
-### Packaging and support
+### Source delivery and support
+
+- The source-only asset contains the native bridge source, Mojo modules,
+  lockfiles, licenses, tests, and examples, including an independently
+  reproducible real ELF fixture for `tools/inspect`. Obtain Mojo from
+  Modular; no SDK, shared library, collector executable, or wheel ships.
+- `tools/build --bridge` uses distro host tools and one selected compiler.
+  `tools/inspect` opens a real object without kernel load or attach. Source
+  compatibility is checked on Ubuntu and Fedora, including Git-free
+  archives.
+- Remove automatic binary publication on version tags. Local runtime
+  packaging, provenance, notices and its read-only CI rehearsal are
+  retained but are not the release asset.
 
 - Resolve the packaged demo's libraries relative to the installed bundle
   and remove checkout-specific debug prefixes. Include the locked zlib

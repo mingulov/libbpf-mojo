@@ -8,11 +8,12 @@ Every `vX.Y.Z` named here must exist as a git tag
 (pinned by the provenance gate); future releases are
 named without the `v` prefix until they are tagged.
 
-The 0.3.0 development candidate keeps both ABI major 1 contracts and the
-existing soname. Its version does not qualify new kernel environments or
-replace historical runtime evidence. Consumers bind its clean source revision,
-runtime archive digest, corresponding source archive digest and dependency
-source/license identities before admitting the exact artifact.
+0.3.0 is a source-only prerelease: pin its source commit and source archive
+digest. Separately obtain the referenced Mojo SDK and pinned libbpf source.
+There is no new runtime archive digest because no runtime is distributed.
+Both ABI major 1 contracts and the existing soname remain. This version
+does not qualify additional kernel environments or override historical
+runtime evidence.
 
 ## ABI and framing windows
 
@@ -97,12 +98,13 @@ a home is removed, not shipped.
 ## Shipped licences
 
 First-party code is Apache-2.0 WITH
-LLVM-exception (`LICENSE` plus
-`LICENSES/LLVM-exception.txt`). The BPF
-example object is GPL-2.0-only
-(`LICENSES/GPL-2.0-only.txt`). The statically
-linked libbpf 1.7.0 is BSD-2-Clause (text
-required from its source tree at pack time).
+LLVM-exception (`LICENSE` plus `LICENSES/LLVM-exception.txt`), including
+the prebuilt passive inspection fixture and its accompanying source.
+The GPL-2.0-only BPF example **source** carries its own SPDX notice and
+license text in `LICENSES/GPL-2.0-only.txt`. The source release does not
+contain libbpf or SDK binaries. Separately built developer runtime bundles
+retain the staged libbpf and runtime notices; those are not source
+distribution permissions for bundled Modular libraries.
 This section, `LICENSE`, `LICENSES/`, and the
 packaged notices together are the licence
 answer; if they disagree, the staged texts
