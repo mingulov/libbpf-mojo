@@ -16,9 +16,10 @@ ENV HOME=/home/firstuser
 ENV PATH="/home/firstuser/bin:${PATH}" MODULAR_TELEMETRY_ENABLED=0
 WORKDIR /home/firstuser
 COPY --chown=1537:1537 source/ checkout/
-COPY --chown=1537:1537 source.tar source.tar
+COPY --chown=1537:1537 dist/ dist/
 ARG PIXI_INSTALLER
-RUN mkdir archive && tar xf source.tar -C archive && \
+RUN mkdir archive && (cd dist && sha256sum --strict --check SHA256SUMS.txt && \
+        tar xzf libbpf-mojo-*-source.tar.gz --strip-components=1 -C ../archive) && \
     python3 "$PIXI_INSTALLER" --prefix "$HOME" && \
     pixi install --frozen --manifest-path checkout/pixi.toml && \
     pixi install --frozen --manifest-path archive/pixi.toml && \

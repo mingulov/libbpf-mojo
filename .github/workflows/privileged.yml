@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+env:
+  MODULAR_TELEMETRY_ENABLED: "0"
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -43,7 +46,10 @@ jobs:
               [[ -n "$BASE_ID" && "$HEAD_ID" == "$BASE_ID" ]] || refuse
               sha="$HEAD_SHA"
               ;;
-            push|workflow_dispatch) sha="$GITHUB_SHA" ;;
+            push|workflow_dispatch)
+              [[ "$GITHUB_REF_TYPE" == branch ]] || refuse
+              sha="$GITHUB_SHA"
+              ;;
             *) refuse ;;
           esac
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse

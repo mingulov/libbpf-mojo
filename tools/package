@@ -217,6 +217,9 @@ EOF
     cat >"$stage/README.md" <<EOF || return 1
 # libbpf-mojo $version
 
+Local developer runtime rehearsal bundle, not the 0.3.0 source release.
+Do not distribute it as a 0.3.0 release asset.
+
 Minimal eBPF collection bridge: Mojo session ownership over a small
 C/libbpf ABI, plus a tracepoint example that reconciles 128 real
 observations. The additive generic object interface opens and configures

@@ -1,64 +1,69 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
-# Releasing
+# Releasing libbpf-mojo 0.3.0 source
 
-## Before any tag
+This is a **source-only prerelease**. The project-maintained assets are
+`libbpf-mojo-0.3.0-source.tar.gz` and `SHA256SUMS.txt`. Do not upload a
+runtime bundle, prebuilt bridge, collector, wheel, SDK, or Modular library.
+The separate decision to distribute binaries cannot be inferred from this
+procedure or from successful runtime-rehearsal CI.
 
-**Do not push a release tag for a source-only preview.** A matching
-version tag starts publication of the runtime bundle. The workflow
-attests that bundle and its checksum file. It does not publish the
-corresponding source archive or bind its digest to the runtime.
+## Rehearse locally without publishing
 
-The [source-export test](tests/package/test_source_export.py) checks
-that a fresh export builds and can be consumed. It does not prove that
-a separately prepared source archive is the one you reviewed.
+1. Review the current release PR and the exact clean main revision. Check the
+   workspace version and [release-note draft](release-notes/0.3.0.md).
+   Wait for ordinary CI and both clean-source matrix jobs on that revision.
+2. With Git and Python ≥ 3.11, run from that checkout. Both output directories
+   must be new (prefer somewhere outside the checkout):
 
-Use a clean checkout. Before distributing a runtime, retain and verify
-its exact [corresponding source](docs/build.md#standalone-source-archives).
-Bind both SHA-256 digests to the reviewed revision and the dependency
-source and license identities required by [policy](docs/policy.md).
-Hold the tag until the delivery and verification path has been tested.
-A branch checksum alone cannot establish what a later tag build produced.
+   ```sh
+   ./tools/source-dist /tmp/libbpf-mojo-release-a
+   ./tools/source-dist /tmp/libbpf-mojo-release-b
+   cmp /tmp/libbpf-mojo-release-a/libbpf-mojo-0.3.0-source.tar.gz \
+       /tmp/libbpf-mojo-release-b/libbpf-mojo-0.3.0-source.tar.gz
+   (cd /tmp/libbpf-mojo-release-a && sha256sum --strict --check SHA256SUMS.txt)
+   ```
 
-## Current tag workflow
+   The tool verifies that the archive contains exactly the tracked files,
+   bytes and executable modes of the selected commit. It refuses dirty
+   checkouts, missing release inputs, unrecognized binary content and output
+   directories that already exist. The owned 744-byte passive ELF fixture
+   is the only allowed binary input; its adjacent source and exact digest
+   document its provenance.
+3. Extract the named archive in an unrelated directory. Follow the
+   [Git-free source instructions](docs/build.md#standalone-source-archives);
+   verify replay and real inspection separately. Record the Git commit,
+   archive SHA-256, tool versions and both results together. The tar header
+   binds the archive to the Git commit; the gzip header has no filename or
+   timestamp. Repeat with the same Git, Python and zlib versions for
+   byte-for-byte reproduction (different compressors may encode identical
+   source bytes differently). GitHub’s automatic archives are **not** the
+   tested, checksummed asset.
 
-1. Set the new version in the manifest,
-   docs and test pins. Check the expected
-   archive name and consumer version in
-   [the source-export test](tests/package/test_source_export.py)
-   and verify the source seals. Review the
-   candidate on a branch before tagging
-   `vX.Y.Z`. Pushing the tag starts
-   publication. The workflow marks `v0.*`
-   and hyphenated tags as prereleases.
-2. The workflow checks the tag against the
-   package version, provisions the locked
-   toolchain and runs the offline gates.
-   The consumer tests and compiler-free clean
-   room must agree on the exact bytes of
-   `dist/libbpf-mojo-<version>.tar.gz`.
-   The source-export gate must also pass.
-3. It writes `SHA256SUMS.txt`, attests
-   Sigstore build provenance, and uploads
-   the tarball plus checksums to the tag's
-   GitHub Release with generated notes. A
-   rerun of the same tag fails instead of
-   replacing uploaded files; rollback is a
-   new tag.
+## Publish later, only with maintainer approval
 
-Consumers pin the exact version plus
-tarball hash, so a release never changes a
-consumer until that pin moves deliberately.
+The repository has **no publishing workflow**. Ordinary GitHub workflows
+are branch/PR validations with read-only tokens. Tagging the reviewed
+revision does not create a release or publish any assets. **Never tag an
+older commit** with the removed runtime publisher, because a tag push can
+use workflow definitions from the tagged revision. Before any tag, verify
+that the exact commit no longer has `.github/workflows/release.yml` and
+that every required check passed on those bytes. Do not dispatch
+workflows from old refs.
 
-## Rehearse the package without publishing
+With separate maintainer approval, the maintainer may create the version
+tag for the exact verified commit, create a **draft prerelease** in GitHub,
+paste the reviewed notes and attach exactly the two verified source assets.
+Verify the tag target and draft’s asset names and checksum before
+publication. If that tag/release or those asset names already exist, stop
+and review instead of replacing them. Do not use an automatic release
+action or a branch package artifact.
 
-Use the read-only `package` workflow on a reviewed branch. Its manual
-run and trusted pull-request checks use the same archive steps as
-`release`: packaged consumers, a compiler-free clean room, source exports
-and a final digest comparison. The only retained package artifact is
-`SHA256SUMS.txt`, not a downloadable runtime bundle. Run the separate
-offline, sanitizer and privileged checks on the same revision as well.
+## Runtime rehearsal is still separate
 
-Only a tag **push** can start `release`. It rechecks the digest before
-upload and refuses to create a missing tag. Neither a branch rehearsal
-nor a previous checkout proves the identity of a later build. Do not
-rehearse on old refs: they can contain earlier workflow definitions.
+The read-only `package` workflow on a reviewed **branch** still exercises
+the historical local bundle, package consumer, compiler-free clean room
+and source export. It retains only a digest. It does not publish or grant
+redistribution permission for the SDK or bundled runtime, and its hash is
+not the source-release hash. Separate offline/sanitizer and isolated hosted
+qualification also run on permitted branches and trusted PRs. Source
+inspection requires none of the collection privileges.
