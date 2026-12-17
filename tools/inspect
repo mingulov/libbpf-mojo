@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# First-use passive reader. Neither fixture generation nor kernel operations.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+usage() { echo 'Usage: tools/inspect [--bridge PATH] [ELF PROGRAM]'; }
+case "${1:-}" in -h|--help) usage; exit 0;; esac
+bridge="$root/build/passive/libbpf_mojo.so.1"
+build=true
+if [[ ${1:-} == --bridge ]]; then
+    [[ $# -ge 2 && -n "$2" ]] || { usage >&2; exit 2; }
+    bridge="$2"; build=false; shift 2
+fi
+case $# in
+    0) elf="$root/examples/inspect/demo.elf"; program=inspect_demo;;
+    2) elf="$1"; program="$2";;
+    *) usage >&2; exit 2;;
+esac
+[[ -f "$elf" && -r "$elf" ]] || { echo "inspect: ELF not found or unreadable: $elf" >&2; exit 1; }
+command -v pixi >/dev/null || { echo 'inspect: install Pixi (see docs/build.md); ambient Mojo is not used' >&2; exit 1; }
+if "$build"; then "$root/tools/build" --bridge >&2; fi
+[[ -f "$bridge" && -r "$bridge" ]] || { echo "inspect: bridge not found or unreadable: $bridge" >&2; exit 1; }
+# Absolute paths preserve the caller's working directory semantics under Pixi.
+case "$elf" in /*);; *) elf="$PWD/$elf";; esac
+case "$bridge" in /*);; *) bridge="$PWD/$bridge";; esac
+export MODULAR_TELEMETRY_ENABLED=0
+exec pixi run --manifest-path "$root/pixi.toml" --frozen mojo run -I "$root/src" \
+    "$root/examples/inspect/main.mojo" "$bridge" "$elf" "$program"

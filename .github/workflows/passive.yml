@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+name: passive first use
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'fedora:44']
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Prepare real checkout and Git-free export of identical revision
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lmb-passive"
+          git clone --quiet --no-local "$PWD" "$RUNNER_TEMP/lmb-passive/source"
+          git -C "$RUNNER_TEMP/lmb-passive/source" remote remove origin
+          test "$(git -C "$RUNNER_TEMP/lmb-passive/source" rev-parse HEAD)" = "$(git rev-parse HEAD)"
+          git archive HEAD > "$RUNNER_TEMP/lmb-passive/source.tar"
+      - name: Provision distro prerequisites and pinned source dependencies
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "x86-64 base: $digest"
+          docker build --build-arg "BASE=$digest" --build-arg PIXI_INSTALLER=checkout/tools/install-pixi -f tests/passive/Dockerfile -t lmb-first-use "$RUNNER_TEMP/lmb-passive"
+      - name: Follow first-user instructions without network, root or capabilities
+        run: docker run --rm --network=none --cap-drop=ALL --security-opt no-new-privileges lmb-first-use

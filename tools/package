@@ -222,6 +222,15 @@ C/libbpf ABI, plus a tracepoint example that reconciles 128 real
 observations. The additive generic object interface opens and configures
 ringless ELF objects and provides retained metadata views.
 
+## Passive use versus collection
+
+The source checkout provides a frame replay with no native dependencies
+and a passive ELF reader (\`tools/inspect\`). Those scripts are source-tree
+entry points, not files in this runtime bundle. Use this bundle's own
+\`mojo/\` modules and \`lib/libbpf_mojo.so.1\` together for native inspection.
+It reads program metadata without loading the ELF or needing a collector,
+root, or a sibling project. It cannot provide loaded map metadata.
+
 ## Use generic objects
 
 Import \`Object\` from \`libbpf_mojo.object\` and open caller-provided ELF

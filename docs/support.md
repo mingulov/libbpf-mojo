@@ -4,6 +4,15 @@
 The candidate retains the historical evidence below; it has no new exact-artifact
 live qualification until its packaged bytes pass the corresponding gates.
 
+## Source-tree entry points
+
+Frame replay has no native dependencies. Passive ELF inspection is a
+developer build and performs no BPF kernel operation; it is not a
+collector, a cross-distribution binary distribution, or a release receipt.
+See [build prerequisites, commands and limits](build.md#passive-inspection).
+The development `tools/inspect` entry point is not in published v0.2.2;
+use matching modules and bridge for a published bundle.
+
 ## Tested configuration
 
 - x86-64 Linux. The following ratification records historical
