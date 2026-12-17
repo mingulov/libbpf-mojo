@@ -10,7 +10,8 @@ package hashes.
 
 To decode a frame you need only the locked Mojo environment on x86-64 Linux.
 From the root of this source tree, skip the first two commands if Pixi
-0.83.0 is already on your path. Otherwise the Python installer checks the
+can read this lock and run with `--frozen` (0.83.0 is the reference).
+No system Mojo is used. If your Pixi rejects the lock, the Python installer checks the
 locked download digest and puts Pixi inside the checkout.
 
 ```sh
@@ -24,6 +25,55 @@ The first run downloads missing packages. The compiler should report
 `Mojo 1.2.0 (2016d0cd)`. The [counter replay](../examples/replay.mojo)
 uses only the modules under `src/`. It does not open a native bridge or
 require BPF privileges. The expected delta is 4,096 bytes.
+
+## Passive inspection
+
+| Task | Required locally | Not required |
+| --- | --- | --- |
+| Decode frames | Pixi and its frozen Mojo environment | Any bridge, C compiler or BPF privilege |
+| Build the developer bridge | Linux x86-64, Bash, one host C compiler/linker, CMake ≥ 3.20, GNU Make, pkg-config, Linux UAPI headers, libelf and zlib development files | Pixi, Mojo, Python, Clang's BPF backend, bpftool, patchelf, Ninja |
+| Inspect an existing ELF from Mojo | Previous two rows, or matching built bridge and source modules with `--bridge` | Kernel BPF eligibility, map access, a fixture compiler |
+| Build the collector, compile BPF fixtures, test and package | Locked full toolchain below, including BPF Clang, bpftool, Python, Ninja, patchelf; Docker for clean-room packaging | Kernel access for the host-only suites |
+| Qualify live collection | Exact packaged artifacts, isolated suitable kernel, relevant privileges | Not part of either introductory command |
+
+On Ubuntu/Debian the native package names are `gcc libc6-dev binutils cmake
+make pkg-config linux-libc-dev libelf-dev zlib1g-dev ca-certificates`.
+On Fedora use `gcc glibc-devel binutils cmake make pkgconf-pkg-config
+kernel-headers elfutils-libelf-devel zlib-ng-compat-devel ca-certificates`.
+Ask your administrator to provision missing build packages or use an
+isolated development container; running the example itself never needs
+privileges. A compatible native Clang can replace GCC. CMake 3.20 supplies
+`cmake_path`. The bridge uses declarations from pinned libbpf plus normal
+Linux userspace headers; kernel build headers and BTF are not required.
+
+```sh
+./tools/inspect                         # uses the supplied ELF
+./tools/inspect /path/to/your.elf program_name
+./tools/build --bridge                  # no Pixi, no Mojo, no package receipt
+```
+
+The supplied object prints `program=inspect_demo type=6 instructions=2`.
+Other inputs report their own kernel program-type number and instruction
+count. Provide an eBPF relocatable ELF and the exact libbpf program name;
+an ordinary executable, malformed ELF or nonexistent name is an error.
+This is program metadata, not loaded map metadata or verification that a
+program is runnable. Supported architectures for this frozen Mojo
+environment are not inferred from other libbpf platforms.
+
+The developer build uses `CC` (default: `cc`) for **both** bridge and
+pinned libbpf, not a release compiler/version fingerprint. First use may
+download libbpf and frozen Mojo packages. The bridge verifies the same
+source SHA-256 as the full build. To use a cached archive, set
+`LMB_LIBBPF_ARCHIVE=/absolute/path/to/v1.7.0.tar.gz`; a hash mismatch
+fails the build. Subsequent runs reuse `build/passive/`; to change compilers
+or relocate a CMake build tree, start with a fresh build directory. To
+reuse an already built bridge from another directory without running any
+C build, use `/path/to/source/tools/inspect --bridge /path/to/libbpf_mojo.so.1
+/path/to/input.elf program_name` with its matching source modules.
+An explicitly missing or incompatible library is an error; no alternative
+system library is substituted. Runtime libelf, zlib and libc still have
+to resolve on that machine. See [the fixture](../examples/inspect/README.md)
+and [support boundaries](support.md).
 
 ## Using the published modules
 
@@ -50,9 +100,28 @@ select the matching bridge. The published v0.2.2 collector depends on
 Do not expect its executable to find them directly after relocation.
 The relative RUNPATH described below applies to this development tree.
 
+From a source checkout, to run the passive reader against **v0.2.2** rather
+than this development build, verify the published checksum as above, then
+extract that release's modules and bridge together:
+
+```sh
+(
+  cd dist/try-0.2.2 &&
+  sha256sum --check SHA256SUMS.txt &&
+  tar -xzf libbpf-mojo-0.2.2.tar.gz libbpf-mojo-0.2.2/mojo libbpf-mojo-0.2.2/lib/libbpf_mojo.so.1
+) &&
+pkg="$PWD/dist/try-0.2.2/libbpf-mojo-0.2.2" &&
+pixi run --frozen mojo run -I "$pkg/mojo" examples/inspect/main.mojo "$pkg/lib/libbpf_mojo.so.1" examples/inspect/demo.elf inspect_demo
+```
+
+This uses neither development modules nor the collector. The host must
+satisfy that published bridge's runtime library requirements. The observed
+output with the matching published pair was `program=inspect_demo type=6
+instructions=2`; this does not qualify every older bundle/runtime pairing.
+
 ## Prerequisites
 
-For the native bridge and tests, also install:
+For the full, release-receipted build and tests (not `--bridge`), install:
 
 - System `clang` >= 21.1.8 with the BPF backend, `bpftool` >= 7.6.0,
   `gcc` >= 15.2.0 and Linux UAPI headers.
@@ -70,11 +139,9 @@ Run `./tools/build --check-toolchain` before compiling. The build wrapper
 installs the frozen Pixi environment as needed. Its first native build
 also needs the pinned libbpf source tarball.
 
-On systems with multiple C toolchains, compare `cc --version` with
-`gcc --version`. The version check probes GCC, but the nested libbpf
-Makefile can select plain `cc`. If these differ, run `export CC=gcc`
-before a **fresh** build to use the checked GCC for libbpf. The bridge
-itself still uses the compiler chosen by `tools/build`.
+The full build explicitly uses Clang (GCC in sanitizer mode) for both the
+bridge and its nested libbpf Make build. It never falls back to the
+developer bridge when a tool or release requirement fails.
 
 ## Standalone source archives
 

@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # libbpf-mojo single supported build path.
 #
-# Usage: tools/build [--check-toolchain] [--sanitize] [--help]
+# Usage: tools/build [--bridge] [--check-toolchain] [--sanitize] [--help]
 #
-# Verifies the pinned toolchain and builds every registered compile target.
+# --bridge builds only the developer shared library with a single host C
+# compiler, CMake >= 3.20, Make, pkg-config, libelf/zlib and Linux UAPI.
+# It does not check or install Mojo or create release receipts.
+# Without --bridge, verifies the pinned toolchain and builds every registered compile target.
 # When no compile targets are registered yet, exit 0 covers toolchain
 # verification plus an explicit notice naming the missing targets.
 # --sanitize builds into build-san/ with AddressSanitizer and UBSan
@@ -114,6 +117,29 @@ main() {
     case "$1" in
         --help|-h)
             usage
+            ;;
+        --bridge)
+            local dir="$ROOT/build/passive" compiler
+            compiler=$(command -v -- "${CC:-cc}") || {
+                echo "build: missing host C compiler: ${CC:-cc} (set CC to one compiler path)" >&2; return 1; }
+            local cached
+            if [[ -f "$dir/CMakeCache.txt" ]]; then
+                cached=$(sed -n 's/^CMAKE_C_COMPILER:[^=]*=//p' "$dir/CMakeCache.txt")
+                if [[ -n "$cached" && ! "$cached" -ef "$compiler" ]]; then
+                    echo "build: compiler changed ($cached -> $compiler); move build/passive aside and retry" >&2
+                    return 1
+                fi
+            fi
+            for tool in cmake make pkg-config; do
+                command -v "$tool" >/dev/null || { echo "build: missing $tool" >&2; return 1; }
+            done
+            for pkg in libelf zlib; do
+                pkg-config --exists "$pkg" || { echo "build: missing $pkg development package" >&2; return 1; }
+            done
+            cmake -S "$ROOT/native" -B "$dir" -G 'Unix Makefiles' \
+                -DLMB_BRIDGE_ONLY=ON -DCMAKE_C_COMPILER="$compiler" \
+                "-DLMB_LIBBPF_ARCHIVE=${LMB_LIBBPF_ARCHIVE:-}" &&
+                cmake --build "$dir" --target lmb
             ;;
         --check-toolchain)
             cd "$ROOT" || return 1

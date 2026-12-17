@@ -15,7 +15,7 @@ See the [changelog](CHANGELOG.md) and [support matrix](docs/support.md).
 
 ## Try it without root or a native build
 
-From this source tree, with [Pixi 0.83.0](docs/build.md#mojo-only-setup)
+From this source tree, with a [compatible Pixi](docs/build.md#mojo-only-setup)
 on x86-64 Linux:
 
 ```sh
@@ -34,6 +34,25 @@ the payload into an owned `Frame`. The application decides what the bytes mean.
 Pixi fetches the locked Mojo 1.2.0 environment on first use. The example
 needs no libbpf installation, C build or kernel BPF access. You can also
 [run it against the v0.2.2 modules](docs/build.md#using-the-published-modules).
+
+## Inspect a real ELF, without loading it
+
+With Pixi and the [small native build prerequisites](docs/build.md#passive-inspection)
+installed, run from this development checkout or its source archive:
+
+```sh
+./tools/inspect
+# program=inspect_demo type=6 instructions=2
+# Or choose an existing eBPF ELF and its exact program name:
+./tools/inspect path/to/my-program.o my_program
+```
+
+The first command builds the native bridge and opens a
+[small owned XDP object](examples/inspect/README.md) from Mojo. It reads
+the program type and instruction count, then closes the view and object.
+Neither command loads or executes a kernel program, needs root or requires
+MojoBPF. To build just the C library, use `./tools/build --bridge`.
+These source-tree commands are not commands shipped in v0.2.2.
 
 ## Choose an API
 

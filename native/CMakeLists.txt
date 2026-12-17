@@ -2,7 +2,15 @@
 
 # Floor matches toolchain.lock.json minimum_versions.cmake; the
 # selftest test_cmake_floor_matches_lock rejects drift.
-cmake_minimum_required(VERSION 4.2.3)
+if(NOT LMB_BRIDGE_ONLY)
+  cmake_minimum_required(VERSION 4.2.3)
+else()
+  # cmake_path is used for reproducible debug info even in developer mode.
+  cmake_minimum_required(VERSION 3.20)
+endif()
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 project(libbpf_mojo C)
 
 set(LMB_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
@@ -36,6 +44,14 @@ else()
   # Make turns $$ into $; the recipe shell expands PWD in libbpf's src/.
   string(APPEND LIBBPF_BUILD_FLAGS [=[ "-fdebug-prefix-map=$$PWD=./libbpf/src"]=])
 endif()
+set(libbpf_make_options "CC=${CMAKE_C_COMPILER}")
+if(LMB_BRIDGE_ONLY)
+  # Local mirrors/caches are conveniences, never alternate source identities.
+  if(LMB_LIBBPF_ARCHIVE)
+    set(LIBBPF_URL "${LMB_LIBBPF_ARCHIVE}")
+  endif()
+  list(APPEND libbpf_make_options "BUILD_STATIC_ONLY=1")
+endif()
 ExternalProject_Add(libbpf_external
   URL ${LIBBPF_URL}
   URL_HASH SHA256=${LIBBPF_SHA256}
@@ -43,8 +59,8 @@ ExternalProject_Add(libbpf_external
   # Ninja notices changed flags, but Make would reuse stale objects without -B.
   BUILD_COMMAND ${CMAKE_COMMAND} -E env
     "CFLAGS=${LIBBPF_BUILD_FLAGS}"
-    make -C <SOURCE_DIR>/src -B -j2
-  INSTALL_COMMAND make -C <SOURCE_DIR>/src install PREFIX=<BINARY_DIR>/root
+    make -C <SOURCE_DIR>/src -B -j2 ${libbpf_make_options}
+  INSTALL_COMMAND make -C <SOURCE_DIR>/src ${libbpf_make_options} install PREFIX=<BINARY_DIR>/root
   BUILD_IN_SOURCE TRUE
 )
 ExternalProject_Add_Step(libbpf_external normalize
@@ -64,8 +80,8 @@ add_dependencies(libbpf_static libbpf_external)
 # The native build needs ELF and zlib development files; fail closed
 # with a clear message when they are absent.
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(LIBELF REQUIRED libelf)
-pkg_check_modules(ZLIB REQUIRED zlib)
+pkg_check_modules(LIBELF REQUIRED IMPORTED_TARGET libelf)
+pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
 
 set(LMB_SOURCES
   src/session.c
@@ -94,8 +110,15 @@ target_link_options(lmb PRIVATE
   "LINKER:--wrap=bpf_prog_load")
 target_include_directories(lmb PRIVATE
   include ${LIBBPF_ROOT}/include)
-target_link_libraries(lmb PRIVATE libbpf_static elf z)
+target_link_libraries(lmb PRIVATE libbpf_static PkgConfig::LIBELF PkgConfig::ZLIB)
 add_dependencies(lmb libbpf_external)
+
+if(LMB_BRIDGE_ONLY)
+  # Take the BPF declarations corresponding to this verified libbpf.
+  # Other Linux userspace headers still come from the host UAPI package.
+  target_include_directories(lmb BEFORE PRIVATE ${SOURCE_DIR}/include/uapi)
+  return()
+endif()
 
 # Static archive of the same sources for the native test binaries
 # and the Mojo test-support library. Position-independent so it can

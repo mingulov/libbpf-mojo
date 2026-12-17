@@ -14140,7 +14140,7 @@
     "sources": [
       {
         "path": "README.md",
-        "sha256": "0968145719cacb1275a3b9ff4fbeaee1bf2f7803cce30267b2f1cfb9a5d298ca"
+        "sha256": "6d693afff66190812fd116e45904b48841bc87225b98b9028c338b9daa50818b"
       },
       {
         "path": "docs/abi-v1.md",
@@ -14148,7 +14148,7 @@
       },
       {
         "path": "docs/build.md",
-        "sha256": "b4912cc69dfbda891d499f0bdb096d620d84942842a1c88f7f5523ffb583f2ac"
+        "sha256": "ebb797da4d28817db0f4ea3802dd813177a5877efe98cbe95bda53fe7d4c3d5f"
       },
       {
         "path": "docs/generic-abi-v1.md",
@@ -14168,11 +14168,11 @@
       },
       {
         "path": "docs/support.md",
-        "sha256": "d38b906a2930fe7ede8c10b2c5a8bf3534fcfa15c34d53e1a7fd3023315edde5"
+        "sha256": "49963e4cddc3c376f66fb16a0ed272fe2b0aeb765626793eb1d5b92f3af1858a"
       },
       {
         "path": "native/CMakeLists.txt",
-        "sha256": "5e5c43e25f714d639ec92bf0b2d712f5f91eda8ece06ed18717772876eb10e32"
+        "sha256": "7a7d755ae331a42576521f2e756a4829c97c2be9fa5104608210dcb82f5a7cc9"
       },
       {
         "path": "native/include/libbpf_mojo.h",
@@ -14368,7 +14368,7 @@
       },
       {
         "path": "tools/build",
-        "sha256": "28112eeaab162048192aa94478482882da9106146767dd33e6a4d3eb69a7fb3d"
+        "sha256": "f4b75c510d13fd391a41cd6184fa37cf8dcc2f141753c9fdb3dcda8a28515abc"
       },
       {
         "path": "tools/build_receipt.py",
@@ -14376,7 +14376,7 @@
       },
       {
         "path": "tools/package",
-        "sha256": "a179f8be2c7d9ae083f5fbe15f86c0658f85c2f09ebd7710b295a54e154a6779"
+        "sha256": "770d049d54498433e73784888c5e5aa973bea00476915d30f12aed3a7c66b39b"
       },
       {
         "path": "tools/test",
