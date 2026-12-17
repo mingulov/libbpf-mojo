@@ -6,15 +6,9 @@ Start with a compiled eBPF object. Mojo code can inspect its programs, manage
 its lifetime, work with maps and read ring-buffer events. A small C bridge
 calls libbpf. This independent project does not compile Mojo to eBPF.
 MojoBPF is a separate compiler, not a dependency. See its
-[v1.0.2 XDP counter example](https://github.com/mingulov/mojobpf/tree/v1.0.2/examples/xdp_counter).
+[XDP counter example](https://github.com/mingulov/mojobpf/tree/main/examples/xdp_counter).
 
-**Published runtime bundle:** [v0.2.2](https://github.com/mingulov/libbpf-mojo/releases/tag/v0.2.2).
-**0.3.0 distribution:** source only. The development branch prepares this
-version; check the [release page](https://github.com/mingulov/libbpf-mojo/releases)
-for actual publication. Use the [source archive instructions](docs/build.md#standalone-source-archives)
-and obtain the Mojo SDK from Modular. No 0.3.0 runtime bundle, wheel or SDK is
-part of this distribution. See [release notes](release-notes/0.3.0.md) and
-the [support envelope](docs/support.md) for what was and was not tested.
+Distribution: source only.
 
 ## Try it without root or a native build
 
