@@ -1,0 +1,249 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# A tag push never runs this workflow. Only the canonical repository owner
+# can launch the explicit source-only promotion; no packaging of runtimes.
+name: source release 0.3.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Reviewed full main commit SHA for the v0.3.0 tag
+        type: string
+        required: true
+      authorization:
+        description: Type 'publish 0.3.0 source-only'
+        type: string
+        required: true
+
+permissions: {}
+concurrency:
+  group: libbpf-mojo-v0.3.0-source-release
+  cancel-in-progress: false
+
+env:
+  TAG: v0.3.0
+  RELEASE_ENV: source-release
+  ARCHIVE: libbpf-mojo-0.3.0-source.tar.gz
+  CHECKSUMS: SHA256SUMS.txt
+  MODULAR_TELEMETRY_ENABLED: "0"
+
+jobs:
+  prepare:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'mingulov/libbpf-mojo' &&
+      github.actor == 'mingulov' && github.triggering_actor == 'mingulov' &&
+      github.run_attempt == 1 && github.ref_protected &&
+      github.ref == 'refs/tags/v0.3.0' &&
+      inputs.authorization == 'publish 0.3.0 source-only'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 50
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      archive_sha: ${{ steps.seal.outputs.archive_sha }}
+      checksum_sha: ${{ steps.seal.outputs.checksum_sha }}
+    steps:
+      - name: Validate explicit release request
+        env:
+          EXPECTED: ${{ inputs.expected_commit }}
+          APPROVAL: ${{ inputs.authorization }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == mingulov/libbpf-mojo ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_ACTOR" == mingulov && "$GITHUB_TRIGGERING_ACTOR" == mingulov ]]
+          [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_PROTECTED" == true ]]
+          [[ "$APPROVAL" == 'publish 0.3.0 source-only' ]]
+          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ && "$EXPECTED" == "$GITHUB_SHA" ]]
+      - name: Check release environment and exact main CI
+        env:
+          EXPECTED: ${{ inputs.expected_commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          # Fail closed before building/attesting if the named environment is
+          # absent or was implicitly created without protections.
+          gh api "$repo/environments/$RELEASE_ENV" | jq -e --arg owner "$GITHUB_ACTOR" '
+            .deployment_branch_policy.custom_branch_policies == true and
+            any(.protection_rules[]; .type == "required_reviewers" and
+              .prevent_self_review == false and
+              any(.reviewers[]; .type == "User" and .reviewer.login == $owner))'
+          gh api "$repo/environments/$RELEASE_ENV/deployment-branch-policies" |
+            jq -e --arg tag "$TAG" '
+              .total_count == 1 and
+              any(.branch_policies[]; .type == "tag" and .name == $tag)'
+          gh api "$repo/actions/runs?head_sha=$EXPECTED&branch=main&event=push&per_page=100" |
+            jq -e --arg sha "$EXPECTED" '
+              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main")] as $runs |
+              all(["offline", "package", "privileged", "passive first use"][];
+                . as $name | ($runs | map(select(.name == $name)) |
+                  sort_by(.created_at) | last | .conclusion == "success"))'
+          gh api --paginate "$repo/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/release-tags"
+          if grep -Fxq "$TAG" "$RUNNER_TEMP/release-tags"; then
+            echo "release already exists for $TAG; refusing to replace it" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Build only the source archive
+        env:
+          EXPECTED: ${{ inputs.expected_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+          [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$EXPECTED" ]]
+          test "$(python3 -c 'import tomllib; print(tomllib.load(open("pixi.toml","rb"))["workspace"]["version"])')" = 0.3.0
+          work="$RUNNER_TEMP/lmb-passive"
+          mkdir "$work"
+          git clone --quiet --no-local "$PWD" "$work/source"
+          git -C "$work/source" remote remove origin
+          [[ "$(git -C "$work/source" rev-parse HEAD)" == "$EXPECTED" ]]
+          ./tools/source-dist "$work/dist"
+      - name: Verify the exact archive from clean Ubuntu and Fedora
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/lmb-passive"
+          for image in ubuntu:24.04 fedora:44; do
+            docker pull "$image"
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+            echo "x86-64 base: $digest"
+            docker build --build-arg "BASE=$digest" \
+              --build-arg PIXI_INSTALLER=checkout/tools/install-pixi \
+              -f tests/passive/Dockerfile -t lmb-source-release "$work"
+            docker run --rm --network=none --cap-drop=ALL --security-opt no-new-privileges lmb-source-release
+          done
+      - name: Seal the two tested files
+        id: seal
+        working-directory: ${{ runner.temp }}/lmb-passive/dist
+        run: |
+          set -euo pipefail
+          test -f "$ARCHIVE" && test ! -L "$ARCHIVE"
+          test -f "$CHECKSUMS" && test ! -L "$CHECKSUMS"
+          [[ "$(find . -mindepth 1 | wc -l)" == 2 ]]
+          sha256sum --strict --check "$CHECKSUMS"
+          echo "archive_sha=$(sha256sum "$ARCHIVE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "checksum_sha=$(sha256sum "$CHECKSUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Transfer the checked source files within this run
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: libbpf-mojo-v0.3.0-source-release
+          path: |
+            ${{ runner.temp }}/lmb-passive/dist/libbpf-mojo-0.3.0-source.tar.gz
+            ${{ runner.temp }}/lmb-passive/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    needs: prepare
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: candidate
+      - name: Match the sealed source outputs
+        working-directory: candidate
+        env:
+          ARCHIVE_SHA: ${{ needs.prepare.outputs.archive_sha }}
+          CHECKSUM_SHA: ${{ needs.prepare.outputs.checksum_sha }}
+        run: |
+          set -euo pipefail
+          test -f "$ARCHIVE" && test ! -L "$ARCHIVE"
+          test -f "$CHECKSUMS" && test ! -L "$CHECKSUMS"
+          [[ "$(find . -mindepth 1 | wc -l)" == 2 ]]
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$ARCHIVE" "$CHECKSUM_SHA" "$CHECKSUMS" |
+            sha256sum --strict --check
+      - name: Attest the source archive and checksum
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            candidate/libbpf-mojo-0.3.0-source.tar.gz
+            candidate/SHA256SUMS.txt
+
+  publish:
+    needs: [prepare, attest]
+    environment: source-release
+    permissions:
+      actions: read
+      attestations: read
+      contents: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: candidate
+      - name: Verify and promote exactly the attested source files
+        working-directory: candidate
+        env:
+          EXPECTED: ${{ inputs.expected_commit }}
+          ARCHIVE_SHA: ${{ needs.prepare.outputs.archive_sha }}
+          CHECKSUM_SHA: ${{ needs.prepare.outputs.checksum_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == mingulov/libbpf-mojo ]]
+          [[ "$GITHUB_ACTOR" == mingulov && "$GITHUB_TRIGGERING_ACTOR" == mingulov ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ && "$EXPECTED" == "$GITHUB_SHA" && "$GITHUB_REF" == "refs/tags/$TAG" ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          # Require a genuine review record for this run, not merely an
+          # environment name, implicit creation, or administrator bypass.
+          gh api "$repo/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --arg env "$RELEASE_ENV" '
+              any(.[]; .state == "approved" and .user.login == "mingulov" and
+                  any(.environments[]; .name == $env))'
+          test -f "$ARCHIVE" && test ! -L "$ARCHIVE"
+          test -f "$CHECKSUMS" && test ! -L "$CHECKSUMS"
+          [[ "$(find . -mindepth 1 | wc -l)" == 2 ]]
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$ARCHIVE" "$CHECKSUM_SHA" "$CHECKSUMS" |
+            sha256sum --strict --check
+          sha256sum --strict --check "$CHECKSUMS"
+          for file in "$ARCHIVE" "$CHECKSUMS"; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/source-release.yml" \
+              --source-ref "$GITHUB_REF" --source-digest "$EXPECTED" --deny-self-hosted-runners
+          done
+          verify_tag() {
+            local target
+            target=$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_REF" "$GITHUB_REF^{}" |
+              awk 'NR == 1 {bare=$1} $2 ~ /\^\{\}$/ {peeled=$1} END {print (peeled ? peeled : bare)}')
+            [[ "$target" == "$EXPECTED" ]]
+          }
+          verify_tag
+          releases() {
+            gh api --paginate "$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id"
+          }
+          existing=$(releases)
+          [[ -z "$existing" ]]
+          gh api "$repo/contents/release-notes/0.3.0.md?ref=$EXPECTED" \
+            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/release-notes.md"
+          test -s "$RUNNER_TEMP/release-notes.md"
+          gh release create "$TAG" "$ARCHIVE" "$CHECKSUMS" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --prerelease --latest=false --title 'libbpf-mojo 0.3.0 (source only)' \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+          release_id=$(releases)
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          gh api "$repo/releases/$release_id" |
+            jq -e --arg tag "$TAG" --arg archive "$ARCHIVE" --arg sums "$CHECKSUMS" \
+              --arg sha "$ARCHIVE_SHA" --arg sumsha "$CHECKSUM_SHA" '
+              .draft and .prerelease and .tag_name == $tag and (.assets | length) == 2 and
+              any(.assets[]; .name == $archive and .state == "uploaded" and .digest == ("sha256:" + $sha)) and
+              any(.assets[]; .name == $sums and .state == "uploaded" and .digest == ("sha256:" + $sumsha))'
+          verify_tag
+          gh api "$repo/releases/$release_id" --method PATCH -F draft=false |
+            jq -e --arg tag "$TAG" '.draft == false and .prerelease and .tag_name == $tag'

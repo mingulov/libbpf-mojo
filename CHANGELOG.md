@@ -45,7 +45,8 @@ Changes since v0.2.2. The earlier 0.2.3 candidate was never released.
   `tools/inspect` opens a real object without kernel load or attach. Source
   compatibility is checked on Ubuntu and Fedora, including Git-free
   archives.
-- Remove automatic binary publication on version tags. Local runtime
+- Replace automatic binary publication with owner-approved, attested
+  source promotion in GitHub CI. Local runtime
   packaging, provenance, notices and its read-only CI rehearsal are
   retained but are not the release asset.
 
