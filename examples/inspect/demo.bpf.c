@@ -3,4 +3,4 @@
 __attribute__((section("xdp"), used))
 int inspect_demo(void *unused) { (void)unused; return 2; }
 __attribute__((section("license"), used))
-char fixture_license[] = "Dual BSD/GPL";
+char fixture_license[] = "Apache-2.0 WITH LLVM-exception";

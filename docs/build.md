@@ -36,13 +36,24 @@ require BPF privileges. The expected delta is 4,096 bytes.
 | Build the collector, compile BPF fixtures, test and package | Locked full toolchain below, including BPF Clang, bpftool, Python, Ninja, patchelf; Docker for clean-room packaging | Kernel access for the host-only suites |
 | Qualify live collection | Exact packaged artifacts, isolated suitable kernel, relevant privileges | Not part of either introductory command |
 
-On Ubuntu/Debian the native package names are `gcc libc6-dev binutils cmake
-make pkg-config linux-libc-dev libelf-dev zlib1g-dev ca-certificates`.
-On Fedora use `gcc glibc-devel binutils cmake make pkgconf-pkg-config
-kernel-headers elfutils-libelf-devel zlib-ng-compat-devel ca-certificates`.
-Ask your administrator to provision missing build packages or use an
-isolated development container; running the example itself never needs
-privileges. A compatible native Clang can replace GCC. CMake 3.20 supplies
+If you administer the machine, these are the one-time **package
+provisioning** commands. Otherwise ask the administrator to install the
+packages or use an isolated development container. Do not run Pixi, the
+build, or either example as root.
+
+Ubuntu/Debian:
+
+```sh
+sudo apt-get install gcc libc6-dev binutils cmake make pkg-config linux-libc-dev libelf-dev zlib1g-dev ca-certificates
+```
+
+Fedora:
+
+```sh
+sudo dnf install gcc glibc-devel binutils cmake make pkgconf-pkg-config kernel-headers elfutils-libelf-devel zlib-ng-compat-devel ca-certificates
+```
+
+A compatible native Clang can replace GCC. CMake 3.20 supplies
 `cmake_path`. The bridge uses declarations from pinned libbpf plus normal
 Linux userspace headers; kernel build headers and BTF are not required.
 
@@ -70,6 +81,7 @@ or relocate a CMake build tree, start with a fresh build directory. To
 reuse an already built bridge from another directory without running any
 C build, use `/path/to/source/tools/inspect --bridge /path/to/libbpf_mojo.so.1
 /path/to/input.elf program_name` with its matching source modules.
+A shared library is executable code: select only a trusted matching bridge.
 An explicitly missing or incompatible library is an error; no alternative
 system library is substituted. Runtime libelf, zlib and libc still have
 to resolve on that machine. See [the fixture](../examples/inspect/README.md)
