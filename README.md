@@ -8,7 +8,9 @@ calls libbpf. This independent project does not compile Mojo to eBPF.
 MojoBPF is a separate compiler, not a dependency. See its
 [XDP counter example](https://github.com/mingulov/mojobpf/tree/main/examples/xdp_counter).
 
-Distribution: source only.
+The current version is available from this source tree. The earlier
+[v0.2.2 release](https://github.com/mingulov/libbpf-mojo/releases/tag/v0.2.2)
+includes a runtime bundle.
 
 ## Try it without root or a native build
 

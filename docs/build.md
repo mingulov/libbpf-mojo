@@ -8,7 +8,9 @@ package hashes.
 
 ## Mojo-only setup
 
-To decode a frame you need only the locked Mojo environment on x86-64 Linux.
+To decode a frame, use the locked Mojo environment on x86-64 Linux.
+The [Mojo SDK system requirements](https://mojolang.org/docs/requirements/)
+include an x86-64-v3 CPU and glibc 2.34 or later.
 From the root of this source tree, skip the first two commands if Pixi
 can read this lock and run with `--frozen` (0.83.0 is the reference).
 No system Mojo is used. If your Pixi rejects the lock, the Python installer checks the
@@ -30,7 +32,7 @@ require BPF privileges. The expected delta is 4,096 bytes.
 
 | Task | Required locally | Not required |
 | --- | --- | --- |
-| Decode frames | Pixi and its frozen Mojo environment | Any bridge, C compiler or BPF privilege |
+| Decode frames | Pixi and its frozen Mojo environment on a supported host | Any bridge, C compiler or BPF privilege |
 | Build the developer bridge | Linux x86-64, Bash, one host C compiler/linker, CMake ≥ 3.20, GNU Make, pkg-config, Linux UAPI headers, libelf and zlib development files | Pixi, Mojo, Python, Clang's BPF backend, bpftool, patchelf, Ninja |
 | Inspect an existing ELF from Mojo | Previous two rows, or matching built bridge and source modules with `--bridge` | Kernel BPF eligibility, map access, a fixture compiler |
 | Build the collector, compile BPF fixtures, test and package | Locked full toolchain below, including BPF Clang, bpftool, Python, Ninja, patchelf; Docker for clean-room packaging | Kernel access for the host-only suites |
