@@ -25,11 +25,10 @@ use matching modules and bridge for a published bundle.
   own functional check and live evidence. Passive inspection
   and offline work have no BPF kernel floor. The packaged
   tracepoint demo has a stricter Linux 7.0 minimum.
-- Shipped artifacts add packaged-binary floors on top: the
-  x86-64-v2 CPU baseline and glibc >= 2.38 (recorded in
-  the package manifest; see `docs/build.md`). Pure offline
-  module use needs neither: importing analysis-only Mojo
-  modules never initializes libbpf or requires privilege.
+- Historical binaries use an x86-64-v2 CPU baseline and require glibc >= 2.38
+  (recorded in the package manifest). Running the source examples requires
+  a host that meets the [Mojo SDK requirements](build.md#mojo-only-setup).
+  Analysis-only Mojo modules import without initializing libbpf.
 - Pinned toolchain in `toolchain.lock.json` (Pixi 0.83.0, Mojo
   1.2.0, libbpf 1.7.0 source, system clang/bpftool/CMake at or
   above their floors). `tools/build --check-toolchain` verifies
