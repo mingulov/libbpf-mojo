@@ -31,6 +31,7 @@ from libbpf_mojo.session import (
     BridgeStats,
     MapReadResult,
     Session,
+    is_elevated,
     is_privileged_ids,
     native_lib_path,
 )
@@ -595,10 +596,23 @@ def test_privilege_identity_matrix() raises:
     assert_false(is_privileged_ids(UInt32(1000), UInt32(1000)))
 
 
+def test_elevation_matrix() raises:
+    var user = UInt32(1000)
+    var root = UInt32(0)
+    assert_false(is_elevated(user, user, UInt64(0)))
+    # File capabilities and setgid leave the user IDs equal.
+    assert_true(is_elevated(user, user, UInt64(1)))
+    assert_true(is_elevated(root, root, UInt64(0)))
+    assert_true(is_elevated(root, user, UInt64(0)))
+
+
 def test_env_lib_privilege_consistent() raises:
     var euid = external_call["geteuid", UInt32]()
     var ruid = external_call["getuid", UInt32]()
-    var privileged = euid == UInt32(0) or euid != ruid
+    var at_secure = external_call["getauxval", UInt64](UInt64(23))
+    var privileged = (
+        euid == UInt32(0) or euid != ruid or at_secure != UInt64(0)
+    )
     var refused = False
     var code = Int32(0)
     var path = String("")
@@ -642,6 +656,7 @@ def run() raises -> Int:
     suite.test[test_open_invalid_ring]()
     suite.test[test_open_missing_lib]()
     suite.test[test_privilege_identity_matrix]()
+    suite.test[test_elevation_matrix]()
     suite.test[test_env_lib_privilege_consistent]()
     suite.test[test_env_lib_opt_in_allows_lookup]()
     suite.test[test_transfer_two_hops]()
