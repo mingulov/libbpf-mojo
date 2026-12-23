@@ -155,6 +155,16 @@ class Dispatch(unittest.TestCase):
                 self.assertNotEqual(self.run_step(name, TEST_SCENARIO=scenario).returncode, 0)
         self.assertFalse((self.root / "draft").exists())
 
+    def test_sealed_files_must_be_directly_in_the_download_directory(self):
+        name = "Match the sealed source outputs"
+        flat = self.run_step(name)
+        self.assertEqual(flat.returncode, 0, flat.stderr)
+        nested = self.candidate / "libbpf-mojo-v0.3.0-source-release"
+        nested.mkdir()
+        for file in (NAME, "SHA256SUMS.txt"):
+            (self.candidate / file).rename(nested / file)
+        self.assertNotEqual(self.run_step(name).returncode, 0)
+
     def test_verified_assets_promoted_and_no_negative_can_publish(self):
         name = "Verify and promote exactly the attested source files"
         for scenario in ("no-owner-review", "missing-attestation", "moved-tag",
