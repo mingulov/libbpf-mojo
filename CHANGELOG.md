@@ -8,6 +8,11 @@ pin the exact version plus tarball hash.
 Entries name user-visible changes only;
 commit history has the rest.
 
+## Unreleased
+
+- Remove the libbpf API inventory (`docs/api-coverage.json`) and its schema
+  from the source tree. The library and both ABIs are unchanged.
+
 ## 0.3.0 source-only prerelease
 
 Changes since v0.2.2. The earlier 0.2.3 candidate was never released.

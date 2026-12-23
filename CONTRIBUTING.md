@@ -32,18 +32,15 @@ are the unprivileged checks in the main offline CI job:
 ```
 
 Run the checks relevant to your change through `./tools/test`. Use
-`./tools/test --help` for the full list and the [contract bundle
-instructions](tests/contracts/README.md) for the optional schema check.
+`./tools/test --help` for the full list.
 The default native and Mojo suites include
 live cases. Run privileged fixtures only in a designated isolated environment.
 Report what you ran and what remains untested. A skip is not a pass.
 
-Some documentation and implementation files, including `README.md`, have
-reviewed source hashes in the [API inventory](docs/api-coverage.json).
-Use `./tools/refresh-api-seals --check` to detect drift and follow the
-[reviewed refresh procedure](docs/build.md#layout-and-wrappers) when needed.
-Rebuild after editing sealed inputs: packaging checks the source tree
-against its build receipt.
+A change to a public prototype or constant also needs the same change in
+`tests/native/abi_surface.c`, which repeats the published C surface.
+Rebuild after editing sources: packaging checks the source tree against
+its build receipt.
 
 ## Pull request checks
 

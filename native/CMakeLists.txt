@@ -446,6 +446,15 @@ add_test(NAME old_consumer_v1 COMMAND test_old_consumer_v1)
 set_tests_properties(old_consumer_v1 PROPERTIES
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 
+# Independent copy of every public prototype and constant, linked against
+# the shipped library.
+add_executable(test_abi_surface ${LMB_ROOT}/tests/native/abi_surface.c)
+target_include_directories(test_abi_surface PRIVATE include)
+target_link_libraries(test_abi_surface PRIVATE lmb)
+add_test(NAME abi_surface COMMAND test_abi_surface)
+set_tests_properties(abi_surface PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
 # ring_framing intentionally passes a giant allocation size; ASan must
 # return NULL instead of aborting. Non-sanitizer binaries ignore it.
 set_tests_properties(ring_framing PROPERTIES
@@ -608,6 +617,7 @@ lmb_guarded_host_test(generic_abi_probe test_generic_abi_probe
   $<TARGET_FILE:lmb> ${CMAKE_BINARY_DIR}/fixtures/ring_test.bpf.o
   ${CMAKE_BINARY_DIR}/fixtures/generic_maps.bpf.o)
 lmb_guarded_host_test(old_consumer_v1 test_old_consumer_v1)
+lmb_guarded_host_test(abi_surface test_abi_surface)
 lmb_guarded_host_test(generic_attach test_generic_attach
   ${CMAKE_BINARY_DIR}/fixtures/generic_events.bpf.o
   ${CMAKE_BINARY_DIR}/fixtures/generic_tracing.bpf.o)
