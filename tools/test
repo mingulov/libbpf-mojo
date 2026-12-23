@@ -13,7 +13,8 @@
 #
 # Implemented suites: native, mojo, live-tracepoint, cleanup, package,
 # package-consumer, source-export, runner, selftest, provenance, docs,
-# live-probes.
+# live-probes, library-override.
+# library-override runs as an ordinary user and calls sudo only for setcap.
 # LMB_PACKAGE_CONSUMER_OUT optionally retains installed-consumer attempts.
 # The runner suite
 # drives the packaged demo
@@ -378,6 +379,11 @@ case "$suite" in
         ;;
     live-probes)
         (cd "$ROOT" && python3 tests/live/test_probes.py)
+        exit "$?"
+        ;;
+    library-override)
+        mojo_setup
+        (cd "$ROOT" && python3 tests/live/test_library_override.py "${MOJO[@]}")
         exit "$?"
         ;;
     cleanup)

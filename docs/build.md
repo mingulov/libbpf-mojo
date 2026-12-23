@@ -350,7 +350,9 @@ injects bad attach, bad object, post-first-link failure, and
 interrupted poll; `tools/test package` rebuilds the tarball and
 runs it in a fresh container with neither compiler nor Pixi;
 `tools/test runner` and `tools/test selftest` cover runner
-teardown and the Python probes without privilege. The live
+teardown and the Python probes without privilege. As an ordinary user,
+`tools/test library-override` checks that `LMB_NATIVE_LIB` is refused
+for a binary with a file capability; it calls `sudo` only for `setcap`. The live
 suites need BPF privilege and `bpftool`, and report SKIP
 without them.
 
