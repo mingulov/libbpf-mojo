@@ -7,7 +7,7 @@ Build a small, reusable Mojo interface to libbpf through one C compatibility lay
 
 As of 2026-10-08, the native ABI v1 bridge, Mojo ownership wrappers, examples, and standalone build/test/package wrappers are implemented. Public ABI declarations live in `docs/abi-v1.md`; toolchain inputs are locked. Local contract tests, privileged live tests, and exact-artifact runtime qualification are separate gates; an implementation or successful build does not establish every supported environment.
 
-MemVeil is the first intended consumer. This library owns native resources, typed errors, bounded transport, and Mojo ownership wrappers. Applications own probes, event meanings, filtering, correlation, accounting, capture formats, privacy policy, and reporting. Do not add MemVeil device/mapping types, DMA semantics, or product schemas to the library.
+This library owns native resources, typed errors, bounded transport, and Mojo ownership wrappers. Applications own probes, event meanings, filtering, correlation, accounting, capture formats, privacy policy, and reporting. Do not add one application's device or mapping types, protocol semantics, or product schemas to the library.
 
 ## Working rules and layout
 
@@ -79,6 +79,6 @@ Required evidence for the first implementation:
 - Live integration: owned C eBPF fixtures, a C reference consumer and Mojo consumer, a controlled workload with independent expected counts, actual loading/attachment, cleanup, and optional capability-specific scope checks.
 - Packaging: compile and run the standalone example from the exact extracted artifact in a clean runtime; test missing/incompatible library behavior separately from successful execution.
 
-Use the designated isolated environment for privileged fixtures and respect resource locks. Record exact source/tree state, toolchain and artifact identities, kernel/capabilities, commands, expected/actual results, losses, and cleanup. Separate PASS from FAIL, BLOCKED, SKIPPED, and NOT RUN. Mocked loading is not live integration, and a consumer's DMA/SWIOTLB correctness is outside these gates.
+Use the designated isolated environment for privileged fixtures and respect resource locks. Record exact source/tree state, toolchain and artifact identities, kernel/capabilities, commands, expected/actual results, losses, and cleanup. Separate PASS from FAIL, BLOCKED, SKIPPED, and NOT RUN. Mocked loading is not live integration, and a consumer's own correctness is outside these gates.
 
 For documentation-only changes, check accuracy, links, scope, and whitespace; do not add implementation-mirroring tests. Update ABI/build documentation with behavior changes and explain any compatibility impact. Do not publish, provision infrastructure, or modify other repositories solely because a plan discusses those actions. Human contributors start at [CONTRIBUTING](CONTRIBUTING.md); releases follow [RELEASING](RELEASING.md).

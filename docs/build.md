@@ -287,7 +287,7 @@ which blocks qualification instead of passing.
 
 ## Verified toolchain probes
 
-The following was verified against Mojo 1.1.0 by compiling and running
+The following was verified against the pinned Mojo 1.2.0 by compiling and running
 small probes; skill guidance alone was not trusted. Probe sources were
 disposable development checks, not shipped tests.
 
@@ -378,8 +378,10 @@ rendering fails either kind of fixture, even after an earlier matching error.
 These establish diagnostic interpretation separately from fresh compilation of
 all compile-fail fixtures with the pinned compiler in `./tools/test mojo`.
 
-## Sanitizer and debugger support (Mojo 1.1.0)
+## Sanitizer and debugger support
 
+These are historical results from Mojo 1.1.0. They have not been repeated
+with the pinned 1.2.0, so check them again before relying on them.
 Evaluated with isolated deliberately faulty fixtures on x86-64, plus
 the clean suites:
 
