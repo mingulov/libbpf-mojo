@@ -9,13 +9,19 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import textwrap
 import unittest
 
 HERE = Path(__file__).resolve().parents[2]
 FLOW = (HERE / ".github/workflows/source-release.yml").read_text()
 COMMIT = "e" * 40
-NAME = "libbpf-mojo-0.3.0-source.tar.gz"
+VERSION = tomllib.loads((HERE / "pixi.toml").read_text())["workspace"]["version"]
+TAG = "v" + VERSION
+NAME = f"libbpf-mojo-{VERSION}-source.tar.gz"
+# Every job of the main CI workflow, as GitHub reports it.
+CI_JOBS = ("offline", "sanitize", "package", "source-export", "passive (ubuntu:24.04)",
+           "passive (fedora:44)", "privileged", "ci")
 
 
 def command(step):
@@ -40,15 +46,16 @@ class Dispatch(unittest.TestCase):
         digest = hashlib.sha256((self.candidate / NAME).read_bytes()).hexdigest()
         sums = f"{digest}  {NAME}\n".encode()
         (self.candidate / "SHA256SUMS.txt").write_bytes(sums)
-        self.env = dict(os.environ, GITHUB_REPOSITORY="mingulov/libbpf-mojo",
+        self.env = dict(os.environ, CI_JOBS=json.dumps(CI_JOBS), GITHUB_REPOSITORY="mingulov/libbpf-mojo",
                         GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_RUN_ATTEMPT="1",
                         GITHUB_ACTOR="mingulov", GITHUB_TRIGGERING_ACTOR="mingulov",
-                        GITHUB_REF="refs/tags/v0.3.0", GITHUB_REF_TYPE="tag", GITHUB_REF_PROTECTED="true",
-                        APPROVAL="publish 0.3.0 source-only", TAG="v0.3.0",
+                        GITHUB_REF="refs/tags/" + TAG, GITHUB_REF_TYPE="tag", GITHUB_REF_PROTECTED="true",
+                        APPROVAL=f"publish {TAG} source-only", TAG=TAG, VERSION=VERSION,
                         RELEASE_ENV="source-release", EXPECTED=COMMIT, GITHUB_SHA=COMMIT,
                         ARCHIVE=NAME, CHECKSUMS="SHA256SUMS.txt", ARCHIVE_SHA=digest,
                         CHECKSUM_SHA=hashlib.sha256(sums).hexdigest(),
-                        RUNNER_TEMP=str(self.root), GITHUB_RUN_ID="42")
+                        RUNNER_TEMP=str(self.root), GITHUB_RUN_ID="42",
+                        GITHUB_OUTPUT=str(self.root / "output"))
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         jq = shutil.which("jq")
@@ -88,20 +95,43 @@ class Dispatch(unittest.TestCase):
                             "environments": [{"name": "source-release"}]}]))
                     elif endpoint.endswith("/deployment-branch-policies"):
                         print(json.dumps({"total_count": 1, "branch_policies": [
-                            {"type": "tag", "name": "v0.3.0" if case != "wrong-policy" else "*"}]}))
+                            {"type": "tag", "name": os.environ["TAG"] if case != "wrong-policy" else "*"}]}))
                     elif "/environments/" in endpoint:
                         print(json.dumps({"deployment_branch_policy": {"custom_branch_policies": True},
                             "protection_rules": [] if case == "unprotected" else [
                                 {"type": "required_reviewers", "prevent_self_review": False,
                                  "reviewers": [{"type": "User", "reviewer": {"login": "mingulov"}}]}]}))
                     elif "/actions/runs?" in endpoint:
-                        print(json.dumps({"workflow_runs": [
-                            {"name": name, "head_sha": os.environ["EXPECTED"], "head_branch": "main",
-                             "conclusion": "failure" if case == "bad-main-ci" else "success",
-                             "created_at": "2026-12-17T17:00:00Z"}
-                            for name in ("package", "privileged", "offline", "passive first use")]}))
+                        assert "head_sha=" + os.environ["EXPECTED"] in endpoint
+                        assert "branch=main" in endpoint and "event=push" in endpoint
+                        run = {"id": 7, "name": "ci", "path": ".github/workflows/ci.yml",
+                               "head_sha": os.environ["EXPECTED"], "head_branch": "main",
+                               "event": "push", "conclusion": "success",
+                               "created_at": "2026-12-17T17:00:00Z"}
+                        newer = dict(run, id=8, created_at="2026-12-17T18:00:00Z")
+                        print(json.dumps({"workflow_runs": {
+                            "no-main-ci": [],
+                            "bad-main-ci": [dict(run, conclusion="failure")],
+                            "running-main-ci": [dict(run, conclusion=None)],
+                            "newer-red-ci": [dict(newer, conclusion="failure"), run],
+                            "other-workflow": [dict(run, path=".github/workflows/other.yml")],
+                            "other-commit": [dict(run, head_sha="0" * 40)],
+                            "other-branch": [dict(run, head_branch="topic")],
+                        }.get(case, [run])}))
+                    elif endpoint.endswith("/actions/runs/7/jobs?per_page=100"):
+                        jobs = [{"name": name, "conclusion": "success"}
+                                for name in json.loads(os.environ["CI_JOBS"])]
+                        if case == "missing-ci-job":
+                            jobs.pop(0)
+                        elif case == "skipped-ci-job":
+                            jobs[0]["conclusion"] = "skipped"
+                        elif case == "extra-red-job":
+                            jobs.append({"name": "new", "conclusion": "failure"})
+                        print(json.dumps({"total_count": len(jobs) + (case == "more-ci-jobs"),
+                                          "jobs": jobs}))
                     elif "/contents/" in endpoint:
-                        assert endpoint.endswith(os.environ["EXPECTED"])
+                        assert endpoint.endswith("/contents/release-notes/%s.md?ref=%s" % (
+                            os.environ["VERSION"], os.environ["EXPECTED"])), endpoint
                         print("Verified notes fixture")
                     elif endpoint.endswith("releases?per_page=100"):
                         if case == "api-error":
@@ -111,9 +141,9 @@ class Dispatch(unittest.TestCase):
                     elif endpoint.endswith("/releases/17"):
                         if "PATCH" in args:
                             assert args[-1] == "draft=false" and (root / "draft").exists()
-                            print(json.dumps({"draft": False, "prerelease": True, "tag_name": "v0.3.0"}))
+                            print(json.dumps({"draft": False, "prerelease": True, "tag_name": os.environ["TAG"]}))
                         else:
-                            print(json.dumps({"draft": True, "prerelease": True, "tag_name": "v0.3.0",
+                            print(json.dumps({"draft": True, "prerelease": True, "tag_name": os.environ["TAG"],
                                 "assets": [
                                   {"name": os.environ["ARCHIVE"], "state": "uploaded",
                                    "digest": "sha256:" + ("f" * 64 if case == "stored-drift" else os.environ["ARCHIVE_SHA"])},
@@ -141,16 +171,45 @@ class Dispatch(unittest.TestCase):
                      dict(GITHUB_RUN_ATTEMPT="2"),
                      dict(GITHUB_REF_PROTECTED="false"),
                      dict(APPROVAL="publish"),
+                     dict(APPROVAL=f"publish {TAG}0 source-only"),
+                     dict(TAG="v1", GITHUB_REF="refs/tags/v1", APPROVAL="publish v1 source-only"),
+                     dict(TAG="main", GITHUB_REF="refs/tags/main",
+                          APPROVAL="publish main source-only"),
                      dict(EXPECTED="f" * 40)):
             with self.subTest(edit=edit):
                 self.assertNotEqual(self.run_step(name, **edit).returncode, 0)
         self.assertFalse((self.root / "trace").exists())
 
+    def test_tag_must_name_the_version_of_the_checked_out_source(self):
+        name = "Match the tag to the source version"
+        manifest = self.candidate / "pixi.toml"
+        output = self.root / "output"
+        manifest.write_text(f'[workspace]\nversion = "{VERSION}"\n')
+        ok = self.run_step(name)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(output.read_text(), f"version={VERSION}\n")
+        output.unlink()
+        for text in ('[workspace]\nversion = "99.0.0"\n', f'[workspace]\nversion = "{TAG}"\n',
+                     '[workspace]\n', f'version = "{VERSION}"\n'):
+            with self.subTest(manifest=text):
+                manifest.write_text(text)
+                self.assertNotEqual(self.run_step(name).returncode, 0)
+                self.assertFalse(output.exists())
+
+    def test_no_workflow_names_a_release_version(self):
+        for path in sorted((HERE / ".github/workflows").glob("*.y*ml")):
+            with self.subTest(workflow=path.name):
+                self.assertNotRegex(path.read_text(),
+                                    r"libbpf-mojo-v?\d+\.\d|(?:refs/tags/|TAG: )v\d|publish v?\d")
+
     def test_environment_scope_and_successful_main_ci_required(self):
         name = "Check release environment and exact main CI"
         ok = self.run_step(name)
         self.assertEqual(ok.returncode, 0, ok.stderr)
-        for scenario in ("unprotected", "wrong-policy", "bad-main-ci", "existing", "api-error"):
+        for scenario in ("unprotected", "wrong-policy", "existing", "api-error",
+                         "no-main-ci", "bad-main-ci", "running-main-ci", "newer-red-ci",
+                         "other-workflow", "other-commit", "other-branch", "missing-ci-job",
+                         "skipped-ci-job", "extra-red-job", "more-ci-jobs"):
             with self.subTest(scenario=scenario):
                 self.assertNotEqual(self.run_step(name, TEST_SCENARIO=scenario).returncode, 0)
         self.assertFalse((self.root / "draft").exists())
@@ -159,7 +218,7 @@ class Dispatch(unittest.TestCase):
         name = "Match the sealed source outputs"
         flat = self.run_step(name)
         self.assertEqual(flat.returncode, 0, flat.stderr)
-        nested = self.candidate / "libbpf-mojo-v0.3.0-source-release"
+        nested = self.candidate / f"libbpf-mojo-{TAG}-source-release"
         nested.mkdir()
         for file in (NAME, "SHA256SUMS.txt"):
             (self.candidate / file).rename(nested / file)

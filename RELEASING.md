@@ -1,25 +1,35 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
-# Releasing libbpf-mojo 0.3.0 source
+# Releasing libbpf-mojo source
 
-This is a **source-only prerelease**. The project-maintained assets are
-`libbpf-mojo-0.3.0-source.tar.gz` and `SHA256SUMS.txt`. Do not upload a
-runtime bundle, prebuilt bridge, collector, wheel, SDK, or Modular library.
+Releases are **source-only prereleases**. The version is the workspace
+version in [pixi.toml](pixi.toml), and the tag is `v` plus that version.
+Nothing else in the workflows or tests repeats it. To start a new version,
+change `pixi.toml` and add a file named after it in `release-notes/`. The
+commands below read it once, from the checkout root:
+
+```sh
+version="$(python3 -c 'import tomllib; print(tomllib.load(open("pixi.toml", "rb"))["workspace"]["version"])')"
+```
+
+The project-maintained assets are `libbpf-mojo-$version-source.tar.gz` and
+`SHA256SUMS.txt`. Do not upload a runtime bundle, prebuilt bridge, collector,
+wheel, SDK, or Modular library.
 The separate decision to distribute binaries cannot be inferred from this
 procedure or from successful runtime-rehearsal CI.
 
 ## Rehearse locally without publishing
 
 1. Review the current release PR and the exact clean main revision. Check the
-   workspace version and [release-note draft](release-notes/0.3.0.md).
-   Wait for ordinary CI and both clean-source matrix jobs on that revision.
+   workspace version and its draft in `release-notes/`. Wait for the `ci`
+   check on that revision.
 2. With Git and Python ≥ 3.11, run from that checkout. Both output directories
    must be new (prefer somewhere outside the checkout):
 
    ```sh
    ./tools/source-dist /tmp/libbpf-mojo-release-a
    ./tools/source-dist /tmp/libbpf-mojo-release-b
-   cmp /tmp/libbpf-mojo-release-a/libbpf-mojo-0.3.0-source.tar.gz \
-       /tmp/libbpf-mojo-release-b/libbpf-mojo-0.3.0-source.tar.gz
+   cmp "/tmp/libbpf-mojo-release-a/libbpf-mojo-$version-source.tar.gz" \
+       "/tmp/libbpf-mojo-release-b/libbpf-mojo-$version-source.tar.gz"
    (cd /tmp/libbpf-mojo-release-a && sha256sum --strict --check SHA256SUMS.txt)
    ```
 
@@ -50,27 +60,31 @@ that the selected green main commit contains
 
 These are separate, explicit maintainer steps, not branch rehearsal:
 
-1. In GitHub, create an enabled ruleset for the exact tag `v0.3.0` that
+1. In GitHub, create an enabled ruleset for the exact version tag that
    prevents replacement or deletion. Set up the environment
    `source-release`: choose **Selected branches and tags**, allow only
-   the **tag** `v0.3.0`, and list repository owner `mingulov` as a
+   the exact version **tag**, and list repository owner `mingulov` as a
    required reviewer. This repository expects the owner to dispatch and
    approve, so permit self-review for this environment; the publishing
    job independently checks GitHub's actual review record. Disable
    administrator bypass. An absent, implicitly created, or unprotected
    environment does not suffice.
 2. With publication separately authorized, create the protected tag at
-   the reviewed 40-character main commit SHA after offline, package,
-   privileged and passive-first-use CI all pass. Check that the tag resolves
-   to that exact commit and that no GitHub Release or draft already uses it.
+   the reviewed 40-character main commit SHA after the `ci` run of that
+   main commit passes. The workflow requires that run and each of its jobs
+   to be green, and the tag to match `pixi.toml` at that commit. Check that
+   the tag resolves to that exact commit and that no GitHub Release or draft
+   already uses it.
    Use your normal signing procedure if you sign release tags.
 3. From the repository owner account, open **Actions → source release
-   0.3.0 → Run workflow** on ref `v0.3.0`, supply `expected_commit` and
-   type `publish 0.3.0 source-only` for `authorization`. Alternatively,
+   → Run workflow** on the version tag, supply `expected_commit` and
+   type `publish <tag> source-only`, for example
+   `publish vX.Y.Z source-only`, for `authorization`. Alternatively,
    with `REVIEWED_SHA` set to the full verified commit:
 
    ```sh
-   gh workflow run source-release.yml --repo mingulov/libbpf-mojo --ref v0.3.0       -f expected_commit="$REVIEWED_SHA" -f authorization='publish 0.3.0 source-only'
+   gh workflow run source-release.yml --repo mingulov/libbpf-mojo --ref "v$version" \
+     -f expected_commit="$REVIEWED_SHA" -f authorization="publish v$version source-only"
    ```
 
 4. Review the Ubuntu/Fedora archive-acceptance and attestation steps.
@@ -95,8 +109,9 @@ to the independently reviewed full commit:
 
 ```sh
 repo=mingulov/libbpf-mojo
-tag=v0.3.0
-archive=libbpf-mojo-0.3.0-source.tar.gz
+version=X.Y.Z  # the release to verify
+tag="v$version"
+archive="libbpf-mojo-$version-source.tar.gz"
 gh release download "$tag" --repo "$repo" --pattern "$archive" --pattern SHA256SUMS.txt
 for asset in "$archive" SHA256SUMS.txt; do
   gh attestation verify "$asset" --repo "$repo"     --signer-workflow "$repo/.github/workflows/source-release.yml"     --source-ref "refs/tags/$tag" --source-digest "$REVIEWED_SHA"     --deny-self-hosted-runners || exit 1
@@ -111,10 +126,10 @@ not the tested project asset.
 
 ## Runtime rehearsal is still separate
 
-The read-only `package` workflow on a reviewed **branch** still exercises
-the historical local bundle, package consumer, compiler-free clean room
-and source export. It retains only a digest. It does not publish or grant
-redistribution permission for the SDK or bundled runtime, and its hash is
-not the source-release hash. Separate offline/sanitizer and isolated hosted
-qualification also run on permitted branches and trusted PRs. Source
-inspection requires none of the collection privileges.
+The read-only `package` job of the CI workflow still exercises the
+historical local bundle, package consumer and compiler-free clean room. It
+retains only a digest. It does not publish or grant redistribution
+permission for the SDK or bundled runtime, and its hash is not the
+source-release hash. The other CI jobs cover the offline, sanitizer, source
+export and live kernel checks. Source inspection requires none of the
+collection privileges.

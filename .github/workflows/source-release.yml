@@ -1,29 +1,31 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # A tag push never runs this workflow. Only the canonical repository owner
 # can launch the explicit source-only promotion; no packaging of runtimes.
-name: source release 0.3.0
+# The version is the workspace version in pixi.toml. The selected tag must
+# be exactly "v" plus that version, at the reviewed commit.
+name: source release
+run-name: source release ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
     inputs:
       expected_commit:
-        description: Reviewed full main commit SHA for the v0.3.0 tag
+        description: Reviewed full main commit SHA that the selected version tag names
         type: string
         required: true
       authorization:
-        description: Type 'publish 0.3.0 source-only'
+        description: Type 'publish TAG source-only' with the selected tag, for example vX.Y.Z
         type: string
         required: true
 
 permissions: {}
 concurrency:
-  group: libbpf-mojo-v0.3.0-source-release
+  group: libbpf-mojo-source-release
   cancel-in-progress: false
 
 env:
-  TAG: v0.3.0
+  TAG: ${{ github.ref_name }}
   RELEASE_ENV: source-release
-  ARCHIVE: libbpf-mojo-0.3.0-source.tar.gz
   CHECKSUMS: SHA256SUMS.txt
   MODULAR_TELEMETRY_ENABLED: "0"
 
@@ -34,14 +36,15 @@ jobs:
       github.repository == 'mingulov/libbpf-mojo' &&
       github.actor == 'mingulov' && github.triggering_actor == 'mingulov' &&
       github.run_attempt == 1 && github.ref_protected &&
-      github.ref == 'refs/tags/v0.3.0' &&
-      inputs.authorization == 'publish 0.3.0 source-only'
+      github.ref_type == 'tag' && startsWith(github.ref_name, 'v') &&
+      inputs.authorization == format('publish {0} source-only', github.ref_name)
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-26.04
     timeout-minutes: 50
     outputs:
+      version: ${{ steps.version.outputs.version }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
       archive_sha: ${{ steps.seal.outputs.archive_sha }}
       checksum_sha: ${{ steps.seal.outputs.checksum_sha }}
@@ -55,8 +58,9 @@ jobs:
           [[ "$GITHUB_REPOSITORY" == mingulov/libbpf-mojo ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
           [[ "$GITHUB_ACTOR" == mingulov && "$GITHUB_TRIGGERING_ACTOR" == mingulov ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_PROTECTED" == true ]]
-          [[ "$APPROVAL" == 'publish 0.3.0 source-only' ]]
+          [[ "$APPROVAL" == "publish $TAG source-only" ]]
           [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ && "$EXPECTED" == "$GITHUB_SHA" ]]
       - name: Check release environment and exact main CI
         env:
@@ -76,12 +80,19 @@ jobs:
             jq -e --arg tag "$TAG" '
               .total_count == 1 and
               any(.branch_policies[]; .type == "tag" and .name == $tag)'
-          gh api "$repo/actions/runs?head_sha=$EXPECTED&branch=main&event=push&per_page=100" |
-            jq -e --arg sha "$EXPECTED" '
-              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main")] as $runs |
-              all(["offline", "package", "privileged", "passive first use"][];
-                . as $name | ($runs | map(select(.name == $name)) |
-                  sort_by(.created_at) | last | .conclusion == "success"))'
+          # The newest main CI run of this commit must be green, and so must
+          # every job in it. The names are spelled out so that a job missing
+          # from the run cannot pass unnoticed.
+          run=$(gh api "$repo/actions/runs?head_sha=$EXPECTED&branch=main&event=push&per_page=100" |
+            jq -er --arg sha "$EXPECTED" '
+              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and
+                .path == ".github/workflows/ci.yml")] | sort_by(.created_at) | last |
+              select(.conclusion == "success") | .id')
+          gh api "$repo/actions/runs/$run/jobs?per_page=100" | jq -e '
+            .total_count == (.jobs | length) and
+            all(.jobs[]; .conclusion == "success") and
+            ([.jobs[].name] | sort) == (["offline", "sanitize", "package", "source-export",
+              "passive (ubuntu:24.04)", "passive (fedora:44)", "privileged", "ci"] | sort)'
           gh api --paginate "$repo/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/release-tags"
           if grep -Fxq "$TAG" "$RUNNER_TEMP/release-tags"; then
             echo "release already exists for $TAG; refusing to replace it" >&2
@@ -91,6 +102,13 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      - name: Match the tag to the source version
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pixi.toml","rb"))["workspace"]["version"])')"
+          [[ "$TAG" == "v$version" ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build only the source archive
         env:
           EXPECTED: ${{ inputs.expected_commit }}
@@ -98,7 +116,6 @@ jobs:
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
           [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$EXPECTED" ]]
-          test "$(python3 -c 'import tomllib; print(tomllib.load(open("pixi.toml","rb"))["workspace"]["version"])')" = 0.3.0
           work="$RUNNER_TEMP/lmb-passive"
           mkdir "$work"
           git clone --quiet --no-local "$PWD" "$work/source"
@@ -121,6 +138,8 @@ jobs:
       - name: Seal the two tested files
         id: seal
         working-directory: ${{ runner.temp }}/lmb-passive/dist
+        env:
+          ARCHIVE: libbpf-mojo-${{ steps.version.outputs.version }}-source.tar.gz
         run: |
           set -euo pipefail
           test -f "$ARCHIVE" && test ! -L "$ARCHIVE"
@@ -133,9 +152,9 @@ jobs:
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: libbpf-mojo-v0.3.0-source-release
+          name: libbpf-mojo-${{ github.ref_name }}-source-release
           path: |
-            ${{ runner.temp }}/lmb-passive/dist/libbpf-mojo-0.3.0-source.tar.gz
+            ${{ runner.temp }}/lmb-passive/dist/libbpf-mojo-${{ steps.version.outputs.version }}-source.tar.gz
             ${{ runner.temp }}/lmb-passive/dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
@@ -157,6 +176,7 @@ jobs:
       - name: Match the sealed source outputs
         working-directory: candidate
         env:
+          ARCHIVE: libbpf-mojo-${{ needs.prepare.outputs.version }}-source.tar.gz
           ARCHIVE_SHA: ${{ needs.prepare.outputs.archive_sha }}
           CHECKSUM_SHA: ${{ needs.prepare.outputs.checksum_sha }}
         run: |
@@ -170,7 +190,7 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
         with:
           subject-path: |
-            candidate/libbpf-mojo-0.3.0-source.tar.gz
+            candidate/libbpf-mojo-${{ needs.prepare.outputs.version }}-source.tar.gz
             candidate/SHA256SUMS.txt
 
   publish:
@@ -191,6 +211,8 @@ jobs:
         working-directory: candidate
         env:
           EXPECTED: ${{ inputs.expected_commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ARCHIVE: libbpf-mojo-${{ needs.prepare.outputs.version }}-source.tar.gz
           ARCHIVE_SHA: ${{ needs.prepare.outputs.archive_sha }}
           CHECKSUM_SHA: ${{ needs.prepare.outputs.checksum_sha }}
           GH_TOKEN: ${{ github.token }}
@@ -230,11 +252,11 @@ jobs:
           }
           existing=$(releases)
           [[ -z "$existing" ]]
-          gh api "$repo/contents/release-notes/0.3.0.md?ref=$EXPECTED" \
+          gh api "$repo/contents/release-notes/$VERSION.md?ref=$EXPECTED" \
             -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/release-notes.md"
           test -s "$RUNNER_TEMP/release-notes.md"
           gh release create "$TAG" "$ARCHIVE" "$CHECKSUMS" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --prerelease --latest=false --title 'libbpf-mojo 0.3.0 (source only)' \
+            --verify-tag --draft --prerelease --latest=false --title "libbpf-mojo $VERSION (source only)" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
           release_id=$(releases)
           [[ "$release_id" =~ ^[0-9]+$ ]]

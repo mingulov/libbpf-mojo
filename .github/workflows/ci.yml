@@ -1,0 +1,347 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Every check of a pull request, and again of main after the merge.
+#
+# offline, sanitize, source-export and passive need no privilege and run on
+# any pull request, against the merge result (passive: the head commit).
+# package and privileged use the disposable runner's kernel. They admit only
+# branches of this repository, test the exact head commit and refuse forks
+# before any checkout. privileged runs the live C tests, the synthetic
+# tracepoint and cleanup fixtures and the library override check; its raw
+# output stays on the runner except for the uploaded receipts.
+#
+# The jobs start together. The last one, ci, is the only required check: it
+# always runs and passes only when every other job succeeded, so a skipped,
+# cancelled or failed job blocks the merge. A new job must join its needs
+# list and the list in source-release.yml; a self-test compares all three.
+#
+# ubuntu-26.04 ships the toolchain generations that toolchain.lock.json
+# accepts, and tools/build verifies them before compiling. Sanitizer
+# binaries are test-only and never packaged. The package job keeps only a
+# digest of the bundle it tested.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MODULAR_TELEMETRY_ENABLED: "0"
+
+# A new push replaces the running check of its pull request. Every commit on
+# main keeps its own complete run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  offline:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          # The provenance gate resolves historical tags in the policy and changelog.
+          fetch-depth: 0
+      - name: Install pixi
+        run: |
+          python3 tools/install-pixi --prefix "$HOME/.pixi"
+          echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+      - name: Replay two frames without a native build
+        run: |
+          result="$(pixi run --frozen mojo run -I src examples/replay.mojo)"
+          echo "$result"
+          test "$result" = 'Bytes processed: 9007199254740993 -> 9007199254745089 (delta: 4096)'
+      - name: Install system toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang bpftool cmake ninja-build make pkg-config patchelf \
+            libelf-dev zlib1g-dev
+      - name: Build
+        run: ./tools/build
+      - name: Offline suites
+        run: |
+          ./tools/test native --host-only || exit 1
+          ./tools/test mojo --host-only || exit 1
+          for suite in runner selftest docs provenance; do
+            ./tools/test "$suite" || exit 1
+          done
+
+  sanitize:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install pixi
+        run: |
+          python3 tools/install-pixi --prefix "$HOME/.pixi"
+          echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+      - name: Install system toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang bpftool cmake ninja-build make pkg-config patchelf \
+            libelf-dev zlib1g-dev
+      - name: Sanitizer build
+        run: ./tools/build --sanitize
+      - name: Sanitizer native suites
+        run: LMB_BUILD_DIR=build-san ./tools/test native --host-only
+
+  package:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - name: Select a trusted commit
+        id: source
+        env:
+          BASE_ID: ${{ github.event.repository.id }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          refuse() {
+            echo "NOT RUN: live validation requires a trusted repository commit." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Unverified source. No checkout or live suite was run."
+            exit 1
+          }
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              [[ -n "$BASE_ID" && "$HEAD_ID" == "$BASE_ID" ]] || refuse
+              sha="$HEAD_SHA"
+              ;;
+            push|workflow_dispatch)
+              [[ "$GITHUB_REF_TYPE" == branch ]] || refuse
+              sha="$GITHUB_SHA"
+              ;;
+            *) refuse ;;
+          esac
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Selected commit: $sha (event: $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+      - name: Check the selected commit
+        env:
+          EXPECTED: ${{ steps.source.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo "Verified checkout: $EXPECTED"
+      - name: Install pixi
+        run: |
+          python3 tools/install-pixi --prefix "$HOME/.pixi"
+          echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+      - name: Install system toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang bpftool cmake ninja-build make pkg-config patchelf \
+            libelf-dev zlib1g-dev
+      - name: Build
+        run: ./tools/build
+      - name: Test packaged consumers
+        run: ./tools/test package-consumer || exit 1
+      - name: Record the consumer-tested archive
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pixi.toml","rb"))["workspace"]["version"])')"
+          cd dist
+          set -- libbpf-mojo-*.tar.gz
+          if [ "$#" -ne 1 ] || [ "$1" != "libbpf-mojo-$version.tar.gz" ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+            echo "expected only the consumer-tested archive for $version" >&2
+            exit 1
+          fi
+          sha256sum "$1" > "$RUNNER_TEMP/consumer-package.sha256"
+      - name: Clean-room package lane
+        run: ./tools/test package || exit 1
+      - name: Hash the tested package
+        run: |
+          set -euo pipefail
+          cd dist
+          set -- libbpf-mojo-*.tar.gz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+            echo "expected exactly one regular runtime archive" >&2
+            exit 1
+          fi
+          sha256sum --strict --check "$RUNNER_TEMP/consumer-package.sha256"
+          cp "$RUNNER_TEMP/consumer-package.sha256" SHA256SUMS.txt
+      - name: Keep proof of the tested package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: libbpf-mojo-package-digest
+          path: dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  source-export:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install pixi
+        run: |
+          python3 tools/install-pixi --prefix "$HOME/.pixi"
+          echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+      - name: Install system toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang bpftool cmake ninja-build make pkg-config patchelf \
+            libelf-dev zlib1g-dev
+      - name: Download the locked packages
+        # The exported trees install offline, from this cache.
+        run: pixi install --frozen
+      - name: Check the source export
+        run: ./tools/test source-export || exit 1
+
+  passive:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'fedora:44']
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Prepare real checkout and Git-free export of identical revision
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lmb-passive"
+          git clone --quiet --no-local "$PWD" "$RUNNER_TEMP/lmb-passive/source"
+          git -C "$RUNNER_TEMP/lmb-passive/source" remote remove origin
+          test "$(git -C "$RUNNER_TEMP/lmb-passive/source" rev-parse HEAD)" = "$(git rev-parse HEAD)"
+          ./tools/source-dist "$RUNNER_TEMP/lmb-passive/dist"
+      - name: Provision distro prerequisites and pinned source dependencies
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "x86-64 base: $digest"
+          docker build --build-arg "BASE=$digest" --build-arg PIXI_INSTALLER=checkout/tools/install-pixi -f tests/passive/Dockerfile -t lmb-first-use "$RUNNER_TEMP/lmb-passive"
+      - name: Follow first-user instructions without network, root or capabilities
+        run: docker run --rm --network=none --cap-drop=ALL --security-opt no-new-privileges lmb-first-use
+
+  privileged:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 75
+    steps:
+      - name: Select a trusted commit
+        id: source
+        env:
+          BASE_ID: ${{ github.event.repository.id }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          refuse() {
+            echo "NOT RUN: live validation requires a trusted repository commit." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Unverified source. No checkout or live suite was run."
+            exit 1
+          }
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              [[ -n "$BASE_ID" && "$HEAD_ID" == "$BASE_ID" ]] || refuse
+              sha="$HEAD_SHA"
+              ;;
+            push|workflow_dispatch)
+              [[ "$GITHUB_REF_TYPE" == branch ]] || refuse
+              sha="$GITHUB_SHA"
+              ;;
+            *) refuse ;;
+          esac
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Selected commit: $sha (event: $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+      - name: Check the selected commit
+        env:
+          EXPECTED: ${{ steps.source.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo "Verified checkout: $EXPECTED"
+      - name: Install pixi
+        run: |
+          python3 tools/install-pixi --prefix "$HOME/.pixi"
+          echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+      - name: Install system toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang bpftool cmake ninja-build make pkg-config patchelf \
+            libelf-dev zlib1g-dev libcap2-bin
+      - name: Build
+        run: ./tools/build
+      - name: Native suite against the running kernel
+        # Includes the live C tests. A skipped test fails the suite.
+        run: sudo -n ./tools/test native
+      - name: Library override refused after a file-capability exec
+        run: ./tools/test library-override || exit 1
+      - name: Required live-suite results
+        id: live
+        run: sudo -n python3 ./tools/qualification-results "$RUNNER_TEMP/qualification" live-tracepoint cleanup
+      - name: Verify tested source and live results
+        env:
+          EXPECTED: ${{ steps.source.outputs.sha }}
+        run: |
+          python3 - "$RUNNER_TEMP/qualification/results.json" <<'PY'
+          import json, os, runpy, sys
+
+          with open(sys.argv[1]) as file:
+              report = runpy.run_path("tools/qualification-results")["validate_results"](json.load(file))
+          expected = os.environ["EXPECTED"]
+          if report["source"] != {"commit": expected, "dirty": False} or report["build"].get("git") != expected:
+              raise SystemExit("live receipt and build must match the clean checkout")
+          lanes = report["lanes"]
+          required = ["live-tracepoint", "cleanup"]
+          if report["required"] != required or [lane["suite"] for lane in lanes] != required:
+              raise SystemExit("live suite selection changed")
+          if report["status"] != "PASS" or any(
+              lane["status"] != "PASS" or lane["native_exit"] != 0
+              or lane["timed_out"] or lane["leaked_processes"] for lane in lanes
+          ):
+              raise SystemExit("missing live pass")
+          print("Verified live results for", expected)
+          PY
+      - name: Upload native status receipts
+        if: always() && (steps.live.outcome == 'success' || steps.live.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: privileged-status
+          path: |
+            ${{ runner.temp }}/qualification/results.json
+            ${{ runner.temp }}/qualification/live-tracepoint.log
+            ${{ runner.temp }}/qualification/cleanup.log
+          if-no-files-found: error
+
+  ci:
+    if: always()
+    needs: [offline, sanitize, package, source-export, passive, privileged]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every other job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS"
