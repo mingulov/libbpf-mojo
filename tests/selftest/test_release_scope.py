@@ -163,6 +163,22 @@ class ReleaseScope(unittest.TestCase):
         self.assertNotIn("releases/upload", text)
         self.assertIn("source-release.yml", text)
 
+    def test_downloads_by_artifact_id_use_a_release_that_extracts_into_path(self):
+        # Before v5, actions/download-artifact put a download by ID into
+        # path/<artifact name>/. Later steps read the files directly in path.
+        found = 0
+        for workflow in sorted(WORKFLOWS.glob("*.y*ml")):
+            for body in re.split(r"(?m)^ {6}- ", workflow.read_text())[1:]:
+                if not re.search(r"(?m)^ +artifact-ids:", body):
+                    continue
+                found += 1
+                with self.subTest(workflow=workflow.name, step=body.splitlines()[0]):
+                    pin = re.search(r"uses: actions/download-artifact@[0-9a-f]{40}"
+                                    r" +# v(\d+)\.\d+\.\d+$", body, re.M)
+                    self.assertIsNotNone(pin, "download by ID needs a pinned, versioned action")
+                    self.assertGreaterEqual(int(pin.group(1)), 5)
+        self.assertGreater(found, 0, "no download by artifact ID was checked")
+
     def test_source_rehearsal_uses_same_local_builder_as_release_runbook(self):
         text = (WORKFLOWS / "passive.yml").read_text()
         prepare = step(text, "Prepare real checkout and Git-free export of identical revision")
