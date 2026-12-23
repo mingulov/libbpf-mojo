@@ -142,25 +142,26 @@ def main(argv=None):
                 shutil.copyfile(tree / "build/build-receipt.json",
                                 OUT / (case + "-build-receipt.json"))
             run(tree, "./tools/package", env=env, label=case + "-package")
-            ball = tree / "dist/libbpf-mojo-0.3.0.tar.gz"
+            version = tp.package_version()
+            ball = tree / ("dist/libbpf-mojo-%s.tar.gz" % version)
             first = ball.read_bytes()
             # The unique export root must not survive in any member, including
             # native DWARF and the example object's source-line metadata.
             if os.fsencode(tree.resolve()) in gzip.decompress(first):
                 raise tp.Fail("runtime archive contains the local source root")
-            tp.verify_manifest(str(ball), "0.3.0")
+            tp.verify_manifest(str(ball), version)
             previous_root = tp.ROOT
             tp.ROOT = str(tree)
             try:
                 if options.host_only:
                     retention_base = OUT / "consumers" if OUT else Path(os.environ["LMB_PACKAGE_CONSUMER_OUT"]) \
                         if os.environ.get("LMB_PACKAGE_CONSUMER_OUT") else None
-                    consumers.object_consumer_check(str(ball), "0.3.0", host_only=True,
+                    consumers.object_consumer_check(str(ball), version, host_only=True,
                         retention_out=str(retention_base / case) if retention_base else None,
                         events_test_lib=str(tree / "build/liblmb_events_testfake.so"),
                         events_fixture=str(tree / "build/fixtures/generic_events.bpf.o"))
                 else:
-                    tp.consumer_check(str(ball), "0.3.0")
+                    tp.consumer_check(str(ball), version)
             finally:
                 tp.ROOT = previous_root
             if case == "unrelated-parent":
