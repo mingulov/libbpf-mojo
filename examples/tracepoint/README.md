@@ -48,6 +48,10 @@ with glibc >= 2.38, libelf, zlib, and privilege:
 
     ./run-tracepoint.sh [want-count] [timeout-s]
 
+After a successful collection the runner waits up to 30 seconds for the
+trigger to write its ledger. Set `LMB_TRIGGER_WAIT_S` to another positive
+whole number of seconds to change that limit.
+
 ## Design notes
 
 - The trigger never calls `getpid` itself: any post-attach call

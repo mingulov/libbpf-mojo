@@ -193,25 +193,68 @@ EOF
     rm -rf "$dir"
 }
 
-case_trigger_timeout() {
-    # A hanging trigger after a successful collector must hit
-    # the 30s timer branch and fail 1 on a bounded schedule.
-    local dir rc start elapsed
-    dir="$(sandbox)"
-    fake_main_ok "$dir/examples/tracepoint_main"
-    cat >"$dir/examples/tracepoint_trigger" <<'EOF'
+hanging_trigger() {
+    cat >"$1" <<'EOF'
 #!/usr/bin/env bash
 exec sleep 60
 EOF
-    chmod +x "$dir/examples/tracepoint_trigger"
+    chmod +x "$1"
+}
+
+case_trigger_timeout() {
+    # A hanging trigger after a successful collector must hit
+    # the ledger timer branch and fail 1 on a bounded schedule.
+    local dir rc start elapsed
+    dir="$(sandbox)"
+    fake_main_ok "$dir/examples/tracepoint_main"
+    hanging_trigger "$dir/examples/tracepoint_trigger"
     start=$SECONDS
-    "$dir/run-tracepoint.sh" 8 10 >/dev/null 2>&1
+    LMB_TRIGGER_WAIT_S=3 "$dir/run-tracepoint.sh" 8 10 >/dev/null 2>&1
     rc=$?
     elapsed=$((SECONDS - start))
     [ "$rc" -eq 1 ] || fail "trigger timeout: want 1 got $rc"
-    if [ "$elapsed" -lt 28 ] || [ "$elapsed" -ge 45 ]; then
-        fail "trigger timeout: took ${elapsed}s, want 28-45s"
+    if [ "$elapsed" -lt 2 ] || [ "$elapsed" -ge 18 ]; then
+        fail "trigger timeout: took ${elapsed}s, want 2-18s"
     fi
+    rm -rf "$dir"
+}
+
+case_trigger_wait_default() {
+    # Without an override the runner still asks for 30 seconds. The
+    # sleep double records each request and ends that one at once.
+    local dir rc
+    dir="$(sandbox)"
+    fake_main_ok "$dir/examples/tracepoint_main"
+    hanging_trigger "$dir/examples/tracepoint_trigger"
+    mkdir "$dir/bin"
+    cat >"$dir/bin/sleep" <<EOF
+#!/usr/bin/env bash
+echo "\$1" >>"$dir/sleeps"
+[ "\$1" = 30 ] && exit 0
+exec $(command -v sleep) "\$1"
+EOF
+    chmod +x "$dir/bin/sleep"
+    env -u LMB_TRIGGER_WAIT_S PATH="$dir/bin:$PATH" \
+        "$dir/run-tracepoint.sh" 8 10 >/dev/null 2>&1
+    rc=$?
+    [ "$rc" -eq 1 ] || fail "default trigger wait: want 1 got $rc"
+    if [ "$(grep -cx 30 "$dir/sleeps")" -ne 1 ]; then
+        fail "default trigger wait: no single 30s timer: $(tr '\n' ' ' <"$dir/sleeps")"
+    fi
+    rm -rf "$dir"
+}
+
+case_trigger_wait_invalid() {
+    # A malformed wait is a usage error before anything starts.
+    local dir rc value
+    dir="$(sandbox)"
+    fake_main_ok "$dir/examples/tracepoint_main"
+    fake_trigger_ok "$dir/examples/tracepoint_trigger"
+    for value in "" 0 -1 1.5 08 ten; do
+        LMB_TRIGGER_WAIT_S="$value" "$dir/run-tracepoint.sh" 8 10 >/dev/null 2>&1
+        rc=$?
+        [ "$rc" -eq 2 ] || fail "trigger wait '$value': want 2 got $rc"
+    done
     rm -rf "$dir"
 }
 
@@ -323,6 +366,8 @@ case_exit_codes
 case_escalation
 case_parent_term
 case_trigger_timeout
+case_trigger_wait_default
+case_trigger_wait_invalid
 case_no_stale_signals
 case_term_status
 case_abandon_skip
@@ -333,4 +378,4 @@ if [ "$fails" -ne 0 ]; then
     exit 1
 fi
 echo "runner-test: PASS (fastx20, codes, escalation, term, timeout,"
-echo "  no-stale, term143, abandon-skip, abandon-ok)"
+echo "  wait-default, wait-invalid, no-stale, term143, abandon-skip, abandon-ok)"
