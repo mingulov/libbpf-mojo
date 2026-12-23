@@ -36,6 +36,7 @@ Run the checks relevant to your change through `./tools/test`. Use
 The default native and Mojo suites include
 live cases. Run privileged fixtures only in a designated isolated environment.
 Report what you ran and what remains untested. A skip is not a pass.
+`./tools/test mojo --jobs N` sets how many Mojo programs run at once.
 
 A change to a public prototype or constant also needs the same change in
 `tests/native/abi_surface.c`, which repeats the published C surface.
