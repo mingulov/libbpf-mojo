@@ -34,6 +34,9 @@ Changes since v0.2.2. The earlier 0.2.3 candidate was never released.
   `-ENOMEM` even if memory is available.
 - Align top-level imports and diagnostics, refuse privileged environment
   overrides by default, and treat a null close cell as a successful no-op.
+- Refuse `LMB_NATIVE_LIB` with `EPERM` by default when the process gained
+  privilege through file capabilities or a setgid group, not only when it
+  runs as root or setuid. Such callers pass an explicit library path.
 
 ### Source delivery and support
 

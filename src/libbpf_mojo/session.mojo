@@ -168,6 +168,17 @@ def is_privileged_ids(euid: UInt32, ruid: UInt32) -> Bool:
     return euid == UInt32(0) or euid != ruid
 
 
+def is_elevated(euid: UInt32, ruid: UInt32, at_secure: UInt64) -> Bool:
+    """True when the process may hold more privilege than its caller.
+
+    ``at_secure`` is the kernel's ``AT_SECURE`` value. It is nonzero
+    after an exec that gained file capabilities or changed the
+    effective user or group, including cases where the user IDs are
+    equal.
+    """
+    return is_privileged_ids(euid, ruid) or at_secure != UInt64(0)
+
+
 def _live_euid() -> UInt32:
     return external_call["geteuid", UInt32]()
 
@@ -176,13 +187,19 @@ def _live_ruid() -> UInt32:
     return external_call["getuid", UInt32]()
 
 
+def _live_at_secure() -> UInt64:
+    # AT_SECURE is 23 in the Linux auxiliary vector.
+    return external_call["getauxval", UInt64](UInt64(23))
+
+
 def native_lib_path(
     allow_privileged_env: Bool = False
 ) raises LmbError -> String:
     """Resolve the native library path from the environment.
 
-    Refused with EPERM for privileged callers (root or
-    shifted identity): an environment path must never select
+    Refused with EPERM for privileged callers (root, shifted
+    identity, or an exec that gained file capabilities or a
+    setgid group): an environment path must never select
     a privileged process's native library. Pass an explicit
     library path to ``open_with_lib`` instead. Set
     ``allow_privileged_env`` only when the caller has
@@ -198,8 +215,8 @@ def native_lib_path(
             OP_OPEN, DOMAIN_BRIDGE, ENOENT,
             String("LMB_NATIVE_LIB unusable: ") + String(e),
         )
-    if not allow_privileged_env and is_privileged_ids(
-        _live_euid(), _live_ruid()
+    if not allow_privileged_env and is_elevated(
+        _live_euid(), _live_ruid(), _live_at_secure()
     ):
         raise LmbError(
             OP_OPEN, DOMAIN_BRIDGE, EPERM,
