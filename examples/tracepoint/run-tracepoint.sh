@@ -12,6 +12,10 @@
 # trigger ledger fails the run: the ledger is the independent half
 # of the reconciliation, not an optional accessory.
 #
+# LMB_TRIGGER_WAIT_S sets how many whole seconds to wait for the
+# trigger to finish its ledger after the collector succeeds
+# (default 30). A finished trigger ends the wait at once.
+#
 # Process ownership: the trigger, the collector, and the timer
 # are all direct children, tracked by PID. Every spawn resets
 # inherited traps before exec: an async subshell that has not
@@ -53,6 +57,12 @@ ELF="$PKG_ROOT/examples/probe.bpf.o"
 
 want="${1:-128}"
 timeout_s="${2:-60}"
+trigger_wait_s="${LMB_TRIGGER_WAIT_S-30}"
+
+if ! [[ "$trigger_wait_s" =~ ^[1-9][0-9]*$ ]]; then
+    echo "run-tracepoint: LMB_TRIGGER_WAIT_S must be a positive whole number of seconds" >&2
+    exit 2
+fi
 
 for need in "$MAIN" "$TRIGGER" "$ELF" "$LMB_NATIVE_LIB"; do
     if [ ! -f "$need" ]; then
@@ -253,7 +263,7 @@ if [ "$rc" -eq 0 ]; then
     # flushes its ledger, so success must wait for the trigger and
     # require its receipt; killing it here would drop the
     # independent half of the reconciliation.
-    start_timer 30
+    start_timer "$trigger_wait_s"
     wait -n -p done_pid "$trig_pid" "$watchdog"
     trig_first_rc=$?
     trig_timed_out=""

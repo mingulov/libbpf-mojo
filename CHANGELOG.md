@@ -12,6 +12,8 @@ commit history has the rest.
 
 - Remove the libbpf API inventory (`docs/api-coverage.json`) and its schema
   from the source tree. The library and both ABIs are unchanged.
+- The packaged tracepoint runner accepts `LMB_TRIGGER_WAIT_S` for the time
+  it waits for the trigger's ledger. The default stays 30 seconds.
 
 ## 0.3.0 source-only prerelease
 
