@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # libbpf-mojo test runner.
 #
-# Usage: tools/test <suite> [--host-only] | tools/test --help
+# Usage: tools/test <suite> [--host-only] [--jobs N] | tools/test --help
 # --host-only excludes live kernel cases before any privilege probe;
 # native host test executables preload the permanent no-BPF guard.
 # Omitted cases are NOT_RUN and cannot qualify kernel behavior.
+# --jobs N lets the mojo suite run N programs at once (default: the
+# CPU count, at most 4). It names every program that failed.
 # source-export also accepts --host-only. LMB_LIBBPF_SOURCE_ARCHIVE
 # optionally supplies its hash-checked local libbpf source archive.
 #
@@ -197,49 +199,100 @@ run_mojo() {
         echo "test: no Mojo fixtures in compile_fail or compile_pass; both are required" >&2
         exit 1
     fi
+    units=()
+    for t in "${suites[@]}"; do units+=("suite $t"); done
+    for f in "${rejects[@]}"; do units+=("reject $f"); done
+    for f in "${accepts[@]}"; do units+=("accept $f"); done
     tmpdir="$(mktemp -d)" || exit 1
     trap 'rm -rf "$tmpdir"' EXIT
-    failed=0
-    for t in "${suites[@]}"; do
-        echo "+ mojo run $t" >&2
-        log="$tmpdir/$(basename "$t").log"
-        if ! mojo_case "$t" "$tmpdir/$(basename "$t" .mojo)" >"$log" 2>&1; then
-            cat "$log"
-            failed=1
-            continue
+    echo "test: ${#units[@]} Mojo programs, at most $JOBS at a time" >&2
+    running=0
+    for i in "${!units[@]}"; do
+        if [ "$running" -ge "$JOBS" ]; then
+            wait -n
+            running=$((running - 1))
         fi
-        cat "$log" || failed=1
-        # TestSuite skips can exit zero. Require a complete report per
-        # test file, not from the standalone compile-pass programs below.
-        python3 "$ROOT/tools/mojo_summary.py" "$t" "$log" || failed=1
-        if [ "$(basename "$t")" = test_generic_buffer.mojo ] && [ "${LMB_HOST_ONLY:-0}" = 1 ]; then
-            for negative in reset-live end-live begin-live; do
-                output="$tmpdir/$negative.log"
-                LD_PRELOAD="$host_guard" "$tmpdir/test_generic_buffer" "$negative" >"$output" 2>&1
-                rc=$?
-                if [ "$rc" -ne 99 ] || ! grep -qF 'refused with live' "$output"; then
-                    echo "test: wrong live-consumer refusal for $negative (exit $rc)" >&2
-                    cat "$output" >&2
-                    failed=1
-                fi
-            done
+        unit="$tmpdir/$i"
+        mkdir "$unit"
+        # The status file is the last thing a unit writes. A unit that dies
+        # first leaves none, and the collection below counts that as failed.
+        (
+            mojo_unit "${units[$i]%% *}" "${units[$i]#* }" "$unit" \
+                >"$unit/log" 2>&1 </dev/null
+            echo "$?" >"$unit/status"
+        ) &
+        running=$((running + 1))
+    done
+    wait
+    failed=()
+    for i in "${!units[@]}"; do
+        if [ "$(cat "$tmpdir/$i/status" 2>/dev/null)" = 0 ]; then
+            cat "$tmpdir/$i/log"
+        else
+            failed+=("$i")
         fi
     done
-    for f in "${rejects[@]}"; do
-        check_compile_fail "$f" "$tmpdir" || failed=1
+    # Failures come last, so the end of a long log explains the result.
+    for i in "${failed[@]}"; do
+        cat "$tmpdir/$i/log"
+        if [ ! -s "$tmpdir/$i/status" ]; then
+            echo "test: ${units[$i]#* } died before it reported a result" >&2
+        fi
     done
-    for f in "${accepts[@]}"; do
-        echo "+ mojo run (must pass) $f" >&2
-        mojo_case "$f" "$tmpdir/$(basename "$f" .mojo)" \
-            || failed=1
+    for i in "${failed[@]}"; do
+        echo "test: FAILED ${units[$i]#* }" >&2
     done
     trap - EXIT
     rm -rf "$tmpdir"
-    if [ "$failed" -ne 0 ]; then
+    if [ "${#failed[@]}" -ne 0 ]; then
         echo "test: mojo suite FAILED" >&2
         exit 1
     fi
     echo "test: mojo suite passed ($count files)" >&2
+}
+
+# Runs one program of the Mojo suite: $1 is its kind, $2 the source file,
+# $3 a scratch directory that no other program uses.
+mojo_unit() {
+    case "$1" in
+        suite)
+            mojo_suite "$2" "$3"
+            ;;
+        reject)
+            check_compile_fail "$2" "$3"
+            ;;
+        accept)
+            echo "+ mojo run (must pass) $2"
+            mojo_case "$2" "$3/$(basename "$2" .mojo)"
+            ;;
+    esac
+}
+
+mojo_suite() {
+    echo "+ mojo run $1"
+    bad=0
+    binary="$2/$(basename "$1" .mojo)"
+    if ! mojo_case "$1" "$binary" >"$2/report" 2>&1; then
+        cat "$2/report"
+        return 1
+    fi
+    cat "$2/report" || bad=1
+    # TestSuite skips can exit zero. Require a complete report per
+    # test file, not from the standalone compile-pass programs.
+    python3 "$ROOT/tools/mojo_summary.py" "$1" "$2/report" || bad=1
+    if [ "$(basename "$1")" = test_generic_buffer.mojo ] && [ "${LMB_HOST_ONLY:-0}" = 1 ]; then
+        for negative in reset-live end-live begin-live; do
+            output="$2/$negative.log"
+            LD_PRELOAD="$host_guard" "$binary" "$negative" >"$output" 2>&1
+            rc=$?
+            if [ "$rc" -ne 99 ] || ! grep -qF 'refused with live' "$output"; then
+                echo "test: wrong live-consumer refusal for $negative (exit $rc)" >&2
+                cat "$output" >&2
+                bad=1
+            fi
+        done
+    fi
+    return "$bad"
 }
 
 mojo_case() {
@@ -274,20 +327,43 @@ if [ $# -eq 0 ]; then
     usage >&2
     exit 2
 fi
-if [ $# -eq 2 ] && [ "$2" = --host-only ]; then
+suite=$1
+shift
+JOBS=
+while [ $# -gt 0 ]; do
     case "$1" in
-        native|mojo|source-export) ;;
-        *) echo "test: --host-only applies only to native, mojo or source-export" >&2; exit 2 ;;
+        --host-only)
+            case "$suite" in
+                native|mojo|source-export) ;;
+                *) echo "test: --host-only applies only to native, mojo or source-export" >&2; exit 2 ;;
+            esac
+            export LMB_HOST_ONLY=1
+            ;;
+        --jobs)
+            if [ "$suite" != mojo ]; then
+                echo "test: --jobs applies only to mojo" >&2
+                exit 2
+            fi
+            if ! [[ "${2:-}" =~ ^[1-9][0-9]*$ ]]; then
+                echo "test: --jobs needs a positive whole number" >&2
+                exit 2
+            fi
+            JOBS=$2
+            shift
+            ;;
+        *)
+            echo "test: unexpected argument: $1" >&2
+            usage >&2
+            exit 2
+            ;;
     esac
-    export LMB_HOST_ONLY=1
-    set -- "$1"
+    shift
+done
+if [ -z "$JOBS" ]; then
+    JOBS="$(nproc)" || JOBS=1
+    [ "$JOBS" -le 4 ] || JOBS=4
 fi
-if [ $# -gt 1 ]; then
-    echo "test: too many arguments" >&2
-    usage >&2
-    exit 2
-fi
-case "$1" in
+case "$suite" in
     --help|-h)
         usage
         ;;
@@ -371,7 +447,7 @@ case "$1" in
         echo "test: selftest suite passed" >&2
         ;;
     *)
-        echo "test: unknown suite: $1" >&2
+        echo "test: unknown suite: $suite" >&2
         usage >&2
         exit 2
         ;;

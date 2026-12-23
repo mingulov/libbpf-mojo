@@ -120,8 +120,13 @@ V1_SYMBOLS = (
 
 
 class MojoScope(unittest.TestCase):
-    def run_mojo(self, output, status=0, omit=None):
-        """Exercise the actual runner with a synthetic compiler. No native build."""
+    def run_mojo(self, output, status=0, omit=None, args=(), extra=None,
+                 body='cat "$arg"\nexit "$CODE"\n', bins=None):
+        """Exercise the actual runner with a synthetic compiler. No native build.
+
+        extra maps further suite names to their reports, body is what the
+        synthetic compiler does for a suite, bins adds PATH commands.
+        """
         with tempfile.TemporaryDirectory(prefix="Mojo scope ") as tmp:
             root = Path(tmp).resolve()
             (root / "tools").mkdir()
@@ -140,6 +145,9 @@ class MojoScope(unittest.TestCase):
             case = root / "tests/mojo/test_synthetic.mojo"
             if omit != "suite":
                 case.write_text(output.replace("CASE", str(case)))
+            for name, report in (extra or {}).items():
+                other = case.with_name(name)
+                other.write_text(report.replace("CASE", str(other)))
             if omit != "compile_pass":
                 # Standalone programs are not TestSuites. Silence is valid.
                 (case.parent / "compile_pass/silent.mojo").touch()
@@ -153,13 +161,16 @@ for arg do
       */compile_pass/*) exit 0 ;;
     esac
 done
-cat "$arg"
-exit "$CODE"
-""")
+""" + body)
             pixi.chmod(0o755)
+            (root / "bin").mkdir()
+            for name, script in (bins or {}).items():
+                (root / "bin" / name).write_text("#!/bin/sh\n" + script)
+                (root / "bin" / name).chmod(0o755)
             return subprocess.run(
-                [str(root / "tools/test"), "mojo"], cwd=root,
-                env={"PATH": os.environ["PATH"], "PIXI_BIN": str(pixi), "CODE": str(status)},
+                [str(root / "tools/test"), "mojo", *args], cwd=root,
+                env={"PATH": str(root / "bin") + os.pathsep + os.environ["PATH"],
+                     "PIXI_BIN": str(pixi), "CODE": str(status), "MEET": str(root)},
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
 
     OK = ("NOT_RUN intended.kernel-case\nRunning 2 tests for CASE \n"
@@ -202,6 +213,73 @@ exit "$CODE"
         proc = self.run_mojo(self.OK, status=3)
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn("test: mojo suite FAILED", proc.stdout)
+
+    # Passes only when two suites are inside the compiler together.
+    MEETING = """
+touch "$MEET/$(basename "$arg").started"
+tries=0
+while [ "$(ls "$MEET" | grep -c 'started$')" -lt 2 ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 300 ] || { echo "no other suite started"; exit 1; }
+    sleep 0.1
+done
+cat "$arg"
+"""
+    # Passes only when no two suites are inside the compiler together.
+    ALONE = """
+mkdir "$MEET/busy" || { echo "another suite is running"; exit 1; }
+sleep 0.3
+rmdir "$MEET/busy"
+cat "$arg"
+"""
+
+    def test_jobs_sets_how_many_suites_run_at_once(self):
+        for jobs, body in (("2", self.MEETING), ("1", self.ALONE)):
+            with self.subTest(jobs=jobs):
+                proc = self.run_mojo(self.OK, args=("--jobs", jobs), body=body,
+                                     extra={"test_peer.mojo": self.OK})
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_default_jobs_follow_the_cpu_count_up_to_four(self):
+        for cpus, jobs in ((1, 1), (3, 3), (64, 4)):
+            with self.subTest(cpus=cpus):
+                proc = self.run_mojo(self.OK, bins={"nproc": "echo %d\n" % cpus})
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertIn("at most %d at a time" % jobs, proc.stdout)
+
+    def test_every_failed_suite_is_named_with_its_output(self):
+        broken = "marker of CASE\n"
+        proc = self.run_mojo(self.OK, args=("--jobs", "2"), extra={
+            "test_a_broken.mojo": broken, "test_z_broken.mojo": broken})
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        for name in ("test_a_broken.mojo", "test_z_broken.mojo"):
+            self.assertRegex(proc.stdout, r"marker of .*/" + name)
+            self.assertRegex(proc.stdout, r"(?m)^test: FAILED .*" + name + "$")
+        self.assertNotRegex(proc.stdout, r"test: FAILED .*test_synthetic")
+
+    def test_suite_that_dies_without_a_summary_fails_by_name(self):
+        # The compiler process dies, then the shell that waits for it.
+        for victim in ("$$", "$PPID"):
+            with self.subTest(victim=victim):
+                proc = self.run_mojo(
+                    self.OK, args=("--jobs", "2"), extra={"test_dies.mojo": self.OK},
+                    body='case "$arg" in */test_dies.mojo) kill -9 %s; sleep 1; exit 0 ;; esac\n'
+                         'cat "$arg"\n' % victim)
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                self.assertRegex(proc.stdout, r"(?m)^test: FAILED .*test_dies.mojo")
+                self.assertIn("test: mojo suite FAILED", proc.stdout)
+
+    def test_job_count_and_option_placement_are_checked(self):
+        for args in (("--jobs",), ("--jobs", "0"), ("--jobs", "two"), ("--jobs", "-1"),
+                     ("--jobs", "2", "extra"), ("--unknown",)):
+            with self.subTest(args=args):
+                proc = self.run_mojo(self.OK, args=args)
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+        for args in (("docs", "--jobs", "2"), ("native", "--jobs", "2")):
+            with self.subTest(args=args):
+                proc = subprocess.run([str(ROOT / "tools/test"), *args], cwd=ROOT, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                self.assertEqual(proc.returncode, 2, proc.stdout)
 
 
 class OfflineScope(unittest.TestCase):
