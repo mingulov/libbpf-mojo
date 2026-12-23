@@ -6,9 +6,11 @@ import pathlib
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+VERSION = tomllib.loads((ROOT / "pixi.toml").read_text())["workspace"]["version"]
 
 
 class SourceDist(unittest.TestCase):
@@ -24,7 +26,7 @@ class SourceDist(unittest.TestCase):
                     "tools/build", "tools/inspect", "examples/replay.mojo",
                     "examples/inspect/demo.bpf.c", "examples/inspect/demo.elf",
                     "examples/inspect/main.mojo", "native/CMakeLists.txt",
-                    "src/libbpf_mojo/__init__.mojo", "release-notes/0.3.0.md")
+                    "src/libbpf_mojo/__init__.mojo", f"release-notes/{VERSION}.md")
         for path in required:
             target = self.repo / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -52,7 +54,7 @@ class SourceDist(unittest.TestCase):
         b, repeat = self.build("repeat")
         self.assertEqual(a.returncode, 0, a.stderr)
         self.assertEqual(b.returncode, 0, b.stderr)
-        name = "libbpf-mojo-0.3.0-source.tar.gz"
+        name = f"libbpf-mojo-{VERSION}-source.tar.gz"
         data = (out / name).read_bytes()
         self.assertEqual(data, (repeat / name).read_bytes())
         self.assertEqual(sorted(p.name for p in out.iterdir()), ["SHA256SUMS.txt", name])
@@ -62,8 +64,8 @@ class SourceDist(unittest.TestCase):
         head = self.git("rev-parse", "HEAD").strip()
         with tarfile.open(out / name, "r:gz") as t:
             self.assertEqual(t.pax_headers.get("comment"), head)
-            self.assertEqual(t.getmember("libbpf-mojo-0.3.0/tools/inspect").mode, 0o755)
-            prefix = "libbpf-mojo-0.3.0/"
+            self.assertEqual(t.getmember(f"libbpf-mojo-{VERSION}/tools/inspect").mode, 0o755)
+            prefix = f"libbpf-mojo-{VERSION}/"
             self.assertEqual({m.name.removeprefix(prefix) for m in t if m.isfile()},
                              set(self.git("ls-files").splitlines()))
 
