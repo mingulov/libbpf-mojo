@@ -10,9 +10,8 @@
 # optionally supplies its hash-checked local libbpf source archive.
 #
 # Implemented suites: native, mojo, live-tracepoint, cleanup, package,
-# package-consumer, source-export, contracts, runner, selftest, provenance,
-# docs, live-probes.
-# contracts requires explicit offline LMB_TEST_CONTRACT_BUNDLE data.
+# package-consumer, source-export, runner, selftest, provenance, docs,
+# live-probes.
 # LMB_PACKAGE_CONSUMER_OUT optionally retains installed-consumer attempts.
 # The runner suite
 # drives the packaged demo
@@ -357,14 +356,6 @@ case "$1" in
             exit 77
         fi
         exit "$rc"
-        ;;
-    contracts)
-        if [ -z "${LMB_TEST_CONTRACT_BUNDLE:-}" ]; then
-            echo "NOT_RUN contracts: set LMB_TEST_CONTRACT_BUNDLE to explicit offline data" >&2
-            exit 1
-        fi
-        (cd "$ROOT" && python3 tests/contracts/test_schema_bundle.py)
-        exit "$?"
         ;;
     selftest)
         echo "+ python3 tests/selftest" >&2

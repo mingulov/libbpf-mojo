@@ -28,9 +28,7 @@ major. A new ABI major ships as new structs and new
 `lmb_*` entry points beside the old ones; the old
 major stays accepted until a later release removes
 it, announced in the release notes one minor
-version ahead and never silently. The consumer
-schema (`schemas/api-coverage.schema.json`) versions
-with the release that changes it.
+version ahead and never silently.
 
 ## Bridge library versioning
 
@@ -84,15 +82,14 @@ this route is best-effort.
 ## Surface homes
 
 Every shipped surface's contract is its doc
-plus its header or schema; anything without
-a home is removed, not shipped.
+plus its header; anything without a home is
+removed, not shipped.
 
 | Surface | Contract | Home |
 | --- | --- | --- |
 | session ABI | `native/include/libbpf_mojo.h` | [abi-v1](abi-v1.md) |
 | generic ABI | `native/include/libbpf_mojo_generic.h` | [generic-abi-v1](generic-abi-v1.md) |
 | Mojo wrappers | `src/libbpf_mojo/` | [ownership](ownership.md), [links-and-ring](links-and-ring.md) |
-| API coverage schema | `schemas/api-coverage.schema.json` | the schema (self-describing) |
 | maps/test-run | bridge calls | [maps-and-test-run](maps-and-test-run.md) |
 
 ## Shipped licences
