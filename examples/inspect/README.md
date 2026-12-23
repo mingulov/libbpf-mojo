@@ -24,7 +24,7 @@ libbpf for program metadata before loading; `type=6` is Linux
 
 ## What has been exercised
 
-The [passive first-use workflow](https://github.com/mingulov/libbpf-mojo/actions/workflows/passive.yml)
+The `passive` job of the [CI workflow](https://github.com/mingulov/libbpf-mojo/actions/workflows/ci.yml)
 prints the exact commit, base image digest, libc and tool versions. Each
 image tests both a Git checkout and a Git-free export of those bytes. It
 runs unprivileged with networking disabled, with BPF/perf operations

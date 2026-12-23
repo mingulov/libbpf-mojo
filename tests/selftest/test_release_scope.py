@@ -15,6 +15,13 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 
+def jobs():
+    """Main CI workflow text by job, relying on its two-space job keys."""
+    body = (WORKFLOWS / "ci.yml").read_text().split("\njobs:\n", 1)[1]
+    parts = re.split(r"(?m)^  ([a-z-]+):\n", body)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
 def step(text, title):
     entries = text.split("      - name: ")
     matches = [item.split("\n", 1)[1] for item in entries[1:]
@@ -25,26 +32,87 @@ def step(text, title):
 
 
 class ReleaseScope(unittest.TestCase):
+    def test_each_commit_is_checked_once(self):
+        text = (WORKFLOWS / "ci.yml").read_text()
+        events = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(events.strip("\n"),
+                         "  push:\n    branches: [main]\n"
+                         "  pull_request:\n    types: [opened, reopened, synchronize]\n"
+                         "  workflow_dispatch:")
+        self.assertEqual(sorted(path.name for path in WORKFLOWS.iterdir()),
+                         ["ci.yml", "source-release.yml"])
+
+    def test_gate_covers_every_job_and_always_runs(self):
+        found = jobs()
+        gate = found.pop("ci")
+        self.assertIn("    if: always()\n", gate)
+        self.assertNotIn("    name:", gate.split("    steps:", 1)[0])
+        needs = re.search(r"(?m)^    needs: \[(.+)\]$", gate)[1].split(", ")
+        self.assertEqual(sorted(needs), sorted(found))
+        for name, body in found.items():
+            with self.subTest(job=name):
+                # Jobs start together, and none can opt out of a run.
+                self.assertNotRegex(body, r"(?m)^    (?:needs|if|name|continue-on-error):")
+                self.assertNotIn("continue-on-error", body)
+
+    def test_gate_accepts_only_success(self):
+        gate = step(jobs()["ci"], "Require every other job to succeed")
+        self.assertIn("NEEDS: ${{ toJSON(needs) }}", gate)
+        command = textwrap.dedent(gate.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as work:
+            def run(results):
+                needs = {f"job{i}": {"result": r, "outputs": {}} for i, r in enumerate(results)}
+                return subprocess.run(
+                    ["bash", "-euc", command], cwd=work, capture_output=True,
+                    env=dict(os.environ, NEEDS=json.dumps(needs),
+                             GITHUB_STEP_SUMMARY=str(Path(work) / "summary"))).returncode
+            self.assertEqual(run(["success", "success"]), 0)
+            for bad in (["failure"], ["cancelled"], ["skipped"], [""]):
+                with self.subTest(result=bad):
+                    self.assertNotEqual(run(["success", *bad]), 0)
+                    self.assertNotEqual(run([*bad, "success"]), 0)
+            self.assertNotEqual(run([]), 0)
+
+    def test_release_requires_exactly_the_jobs_of_main_ci(self):
+        expected = []
+        for name, body in jobs().items():
+            matrix = re.search(r"(?m)^        image: \[(.+)\]$", body)
+            self.assertEqual("matrix:" in body, bool(matrix), name)
+            expected += [f"{name} ({image})" for image in re.findall(r"'([^']+)'", matrix[1])] \
+                if matrix else [name]
+        release = (WORKFLOWS / "source-release.yml").read_text()
+        listed = re.search(r"\(\[\.jobs\[\]\.name\] \| sort\) == \(\[(.+?)\] \| sort\)", release, re.S)
+        self.assertEqual(sorted(re.findall(r'"([^"]+)"', listed[1])), sorted(expected))
+
+    def test_each_suite_runs_in_the_job_that_owns_it(self):
+        found = jobs()
+        text = "".join(found.values())
+        self.assertEqual(text.count("./tools/test package-consumer"), 1)
+        self.assertIn("./tools/test package-consumer", found["package"])
+        self.assertIn("run: sudo -n ./tools/test native\n", found["privileged"])
+        self.assertIn("run: ./tools/test library-override", found["privileged"])
+        for suite in ("native --host-only", "mojo --host-only"):
+            self.assertIn("./tools/test " + suite, found["offline"])
+        self.assertIn("for suite in runner selftest docs provenance; do", found["offline"])
+
     def test_validation_jobs_use_read_only_checkouts(self):
-        for name in ("offline.yml", "package.yml", "privileged.yml"):
-            with self.subTest(workflow=name):
-                text = (WORKFLOWS / name).read_text()
-                self.assertIn("\npermissions:\n  contents: read\n", text)
-                self.assertNotIn(": write", text)
-                checkouts = text.split("- uses: actions/checkout@")[1:]
-                self.assertTrue(checkouts)
+        text = (WORKFLOWS / "ci.yml").read_text()
+        self.assertIn("\npermissions:\n  contents: read\n", text)
+        self.assertNotIn(": write", text)
+        for name, body in jobs().items():
+            with self.subTest(job=name):
+                self.assertNotIn("permissions:", body)
+                checkouts = body.split("- uses: actions/checkout@")[1:]
+                self.assertEqual(bool(checkouts), name != "ci")
                 for checkout in checkouts:
                     step_body = checkout.split("\n      - ", 1)[0]
                     self.assertIn("persist-credentials: false", step_body)
 
     def test_kernel_jobs_admit_only_known_sources_before_checkout(self):
-        for name in ("package.yml", "privileged.yml"):
-            with self.subTest(workflow=name), tempfile.TemporaryDirectory() as work:
-                text = (WORKFLOWS / name).read_text()
-                self.assertIn("\n  pull_request:\n    types: [opened, reopened, synchronize]\n", text)
-                self.assertNotIn("pull_request_target", text)
+        for name in ("package", "privileged"):
+            with self.subTest(job=name), tempfile.TemporaryDirectory() as work:
+                text = jobs()[name]
                 self.assertNotIn("secrets.", text)
-                self.assertNotIn("continue-on-error", text)
                 self.assertIn("runs-on: ubuntu-26.04", text)
                 self.assertIn("steps:\n      - name: Select a trusted commit", text)
                 gate = step(text, "Select a trusted commit").split("\n      - uses:", 1)[0]
@@ -86,7 +154,7 @@ class ReleaseScope(unittest.TestCase):
                         self.assertIn("NOT RUN", summary.read_text())
 
     def test_privileged_receipt_must_be_complete_and_match_the_checkout(self):
-        text = (WORKFLOWS / "privileged.yml").read_text()
+        text = jobs()["privileged"]
         live = step(text, "Required live-suite results")
         self.assertIn('sudo -n python3 ./tools/qualification-results '
                       '"$RUNNER_TEMP/qualification" live-tracepoint cleanup', live)
@@ -180,7 +248,7 @@ class ReleaseScope(unittest.TestCase):
         self.assertGreater(found, 0, "no download by artifact ID was checked")
 
     def test_source_rehearsal_uses_same_local_builder_as_release_runbook(self):
-        text = (WORKFLOWS / "passive.yml").read_text()
+        text = jobs()["passive"]
         prepare = step(text, "Prepare real checkout and Git-free export of identical revision")
         self.assertIn("./tools/source-dist", prepare)
         self.assertNotIn("git archive", prepare)
@@ -191,7 +259,7 @@ class ReleaseScope(unittest.TestCase):
         self.assertNotIn("actions/upload-artifact", text)
 
     def test_legacy_rehearsal_still_rejects_tag_dispatch_before_checkout(self):
-        rehearsal = (WORKFLOWS / "package.yml").read_text()
+        rehearsal = jobs()["package"]
         gate = step(rehearsal, "Select a trusted commit").split("\n      - uses:", 1)[0]
         command = textwrap.dedent(gate.split("run: |\n", 1)[1])
         for event in ("workflow_dispatch", "push"):
@@ -207,7 +275,7 @@ class ReleaseScope(unittest.TestCase):
                 self.assertFalse(output.exists())
 
     def test_ordinary_ci_keeps_only_the_checked_hash(self):
-        text = (WORKFLOWS / "package.yml").read_text()
+        text = jobs()["package"]
         self.assertIn("./tools/test package || exit 1",
                       step(text, "Clean-room package lane"))
         self.assertEqual(text.count("actions/upload-artifact@"), 1)
@@ -219,7 +287,7 @@ class ReleaseScope(unittest.TestCase):
         confirm = step(text, "Hash the tested package")
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            (root / "pixi.toml").write_text('[workspace]\nversion = "0.3.0"\n')
+            (root / "pixi.toml").write_text('[workspace]\nversion = "1.2.3"\n')
             dest = root / "dist"
             dest.mkdir()
 
@@ -229,8 +297,8 @@ class ReleaseScope(unittest.TestCase):
                                       env=dict(os.environ, RUNNER_TEMP=work),
                                       capture_output=True, text=True).returncode
 
-            first = dest / "libbpf-mojo-0.3.0.tar.gz"
-            other = dest / "libbpf-mojo-0.3.1.tar.gz"
+            first = dest / "libbpf-mojo-1.2.3.tar.gz"
+            other = dest / "libbpf-mojo-1.2.4.tar.gz"
             self.assertNotEqual(run(remember), 0)
             other.write_bytes(b"stale")
             self.assertNotEqual(run(remember), 0)

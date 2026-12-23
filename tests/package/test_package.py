@@ -6,7 +6,8 @@ Rebuilds the tarball with tools/package, verifies the manifest
 hashes against the extracted files, then runs the packaged example
 plus missing/incompatible-library negatives inside a fresh
 privileged container that has neither compiler nor Pixi (see
-Dockerfile.clean and clean-check.sh).
+Dockerfile.clean and clean-check.sh). The package-consumer suite
+compiles consumers against the same tarball.
 
 Exit 0 on pass, 77 on explicit skip (no docker), 1 on failure.
 Standard library only.
@@ -531,7 +532,6 @@ def main():
     tarball = build_package(version)
     determinism_check(version, tarball)
     verify_manifest(tarball, version)
-    consumer_check(tarball, version)
     clean_room(tarball, version)
 
 

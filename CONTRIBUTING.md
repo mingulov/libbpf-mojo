@@ -18,7 +18,7 @@ git diff --check
 ## Local checks
 
 With the [build prerequisites](docs/build.md#prerequisites) installed, these
-are the unprivileged checks in the main offline CI job:
+are the unprivileged checks that CI runs:
 
 ```sh
 ./tools/build
@@ -45,19 +45,30 @@ its build receipt.
 
 ## Pull request checks
 
-Opening, reopening or updating a same-repository pull request tests the
-exact head in two disposable GitHub-hosted jobs. The package job runs the
-compiler-free clean room. The privileged job exercises only the synthetic
-tracepoint and cleanup fixtures. A skipped suite, a different build commit
-or a dirty live receipt blocks the check. The summary distinguishes the
-selected head from GitHub's temporary merge commit.
+One workflow, [`ci.yml`](.github/workflows/ci.yml), checks each pull request
+and then `main` after the merge. Pushing a branch without a pull request
+starts nothing. The jobs run side by side:
 
-When GitHub permits the workflows to start, a fork or missing head
-identity produces **NOT RUN** before either live checkout. The offline
-workflow tests the proposed merge with host-only suites, including the
-package consumer. A maintainer can review the change and put it on a
-trusted branch for live validation. Keep GitHub's fork approval controls
-in place: a pull request can also change the workflows themselves.
+| Job | What it checks |
+| --- | --- |
+| `offline` | Build, host-only native and Mojo suites, runner, self-tests, docs, provenance |
+| `sanitize` | Host-only native suite with AddressSanitizer and UBSan |
+| `source-export` | Two builds from a Git-free source export |
+| `passive` | First use on Ubuntu and Fedora without network or privileges |
+| `package` | Packaged consumers, then the compiler-free clean room |
+| `privileged` | Live C tests, tracepoint and cleanup fixtures, library override refusal |
+| `ci` | Passes only when every job above succeeded |
+
+`ci` is the one required check. A skipped, cancelled or failed job fails it.
+To add a job, also add it to the `needs` list of `ci` and to the job list in
+`source-release.yml`. A self-test compares them.
+
+`package` and `privileged` use the disposable runner's kernel and test the
+exact head commit. For a fork or a missing head identity they stop with
+**NOT RUN** before any checkout, so `ci` fails too. The other jobs still
+report on the proposed merge. A maintainer can review the change and put it
+on a trusted branch for live validation. Keep GitHub's fork approval
+controls in place: a pull request can also change the workflow itself.
 
 ## Style and scope
 
