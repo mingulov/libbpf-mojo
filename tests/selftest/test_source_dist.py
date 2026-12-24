@@ -26,6 +26,7 @@ class SourceDist(unittest.TestCase):
                     "tools/build", "tools/inspect", "examples/replay.mojo",
                     "examples/inspect/demo.bpf.c", "examples/inspect/demo.elf",
                     "examples/inspect/main.mojo", "native/CMakeLists.txt",
+                    "tests/fixtures/mojobpf/count.elf",
                     "src/libbpf_mojo/__init__.mojo", f"release-notes/{VERSION}.md")
         for path in required:
             target = self.repo / path
@@ -95,6 +96,18 @@ class SourceDist(unittest.TestCase):
                 result, dest = self.build()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(diagnostic, result.stderr)
+                self.assertFalse(dest.exists())
+                self.git("reset", "--hard", "HEAD^")
+
+    def test_reject_changed_objects(self):
+        for path in ("examples/inspect/demo.elf", "tests/fixtures/mojobpf/count.elf"):
+            with self.subTest(path=path):
+                with (self.repo / path).open("ab") as stream:
+                    stream.write(b"\0")
+                self.commit()
+                result, dest = self.build()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{path} does not match its checksum", result.stderr)
                 self.assertFalse(dest.exists())
                 self.git("reset", "--hard", "HEAD^")
 
