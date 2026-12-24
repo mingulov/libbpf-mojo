@@ -19,6 +19,7 @@ from libbpf_mojo._ffi import (
     GENERIC_OP_VIEW_GEN,
     GENERIC_OP_VIEW_CHECK,
     LOG_DISCARD,
+    OBJECT_LOG_KEEP_END,
     BytesV1,
     NameV1,
     MapInfoV1,
@@ -35,12 +36,18 @@ from libbpf_mojo.session import native_lib_path
 
 
 struct ObjectOptions(Copyable):
-    """Owned configuration; custom BTF paths are OS bytes."""
+    """Owned configuration; custom BTF paths are OS bytes.
+
+    ``log_capacity`` bounds each retained verifier log. A longer log keeps
+    its end, where the verifier explains a refusal. Set ``log_keep_end`` to
+    False to keep its beginning instead.
+    """
 
     var name: String
     var custom_btf: List[UInt8]
     var log_level: UInt32
     var log_capacity: UInt64
+    var log_keep_end: Bool
 
     def __init__(
         out self,
@@ -48,16 +55,23 @@ struct ObjectOptions(Copyable):
         custom_btf: List[UInt8] = List[UInt8](),
         log_level: UInt32 = LOG_DISCARD,
         log_capacity: UInt64 = 0,
+        log_keep_end: Bool = True,
     ):
         self.name = name.copy()
         self.custom_btf = custom_btf.copy()
         self.log_level = log_level
         self.log_capacity = log_capacity
+        self.log_keep_end = log_keep_end
 
 
 @fieldwise_init
 struct ProgramMetadata(Copyable):
-    """Current metadata and owned verifier-log bytes."""
+    """Current metadata and owned verifier-log bytes.
+
+    ``log_truncated`` is True when ``log`` lacks part of the text.
+    ``log_actual`` is then the full length, or the retained length when
+    ``ObjectOptions.log_keep_end`` is False.
+    """
 
     var prog_type: UInt32
     var attach_type: UInt32
@@ -147,6 +161,9 @@ def _program_metadata(
         raise capture_generic_error(lib, GENERIC_OP_PROGRAM_INFO, rc)
     var log = List[UInt8]()
     for i in range(Int(min(record.log_actual, UInt64(log_capacity)))):
+        # Zeros follow a text that is shorter than the buffer.
+        if buffer[i] == 0:
+            break
         log.append(buffer[i])
     return ProgramMetadata(
         record.prog_type,
@@ -182,7 +199,10 @@ struct Object(Movable):
             GenericSpanV1(UInt64(name.unsafe_ptr()), UInt64(len(name))),
             GenericSpanV1(UInt64(btf.unsafe_ptr()), UInt64(len(btf))),
             options.log_level,
-            0,
+            # Libraries before 0.4.0 refuse the flag, so ask only when a
+            # log is wanted.
+            OBJECT_LOG_KEEP_END if options.log_keep_end
+            and options.log_capacity > 0 else 0,
             options.log_capacity,
             0,
         )

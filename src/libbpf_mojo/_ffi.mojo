@@ -453,6 +453,8 @@ comptime LOG_DISCARD = UInt32(0)
 comptime LOG_ON_FAILURE = UInt32(1)
 comptime LOG_ALWAYS = UInt32(2)
 
+comptime OBJECT_LOG_KEEP_END = UInt32(1)
+
 comptime MAP_UPDATE_ANY = UInt32(0)
 comptime MAP_UPDATE_NOEXIST = UInt32(1)
 comptime MAP_UPDATE_EXIST = UInt32(2)

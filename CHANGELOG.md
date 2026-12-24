@@ -14,13 +14,18 @@ commit history has the rest.
   from the source tree. The library and both ABIs are unchanged.
 - The packaged tracepoint runner accepts `LMB_TRIGGER_WAIT_S` for the time
   it waits for the trigger's ledger. The default stays 30 seconds.
+- A Mojo `Object` keeps the end of a verifier log that exceeds
+  `log_capacity`, where the reason for a refusal is, and `log_actual` is the
+  full length. `ObjectOptions(log_keep_end=False)` restores the start. In C,
+  the new object flag `LMB_OBJECT_LOG_KEEP_END` selects this; without it
+  nothing changes.
+- `LOG_ON_FAILURE` loads without a log first and asks for one only after a
+  refusal. A valid program no longer fails because its log is too long.
 - `lmb_last_error` returns a valid header when no error was recorded, so the
   same struct works for the next call.
 - `lmb_poll` and `lmb_buffer_poll_v1` take records that are already in the
   ring before they wait. A record submitted without a wakeup used to cost
   the whole timeout.
-- `LOG_ON_FAILURE` loads without a log first and asks for one only after a
-  refusal. A valid program no longer fails because its log is too long.
 
 ## 0.3.0 source-only prerelease
 
