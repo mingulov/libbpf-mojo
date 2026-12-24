@@ -1,14 +1,16 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 # Changelog
 
-Releases use `vX.Y.Z` git tags. The 0.3.0 GitHub prerelease
+Releases use `vX.Y.Z` git tags. The 0.4.0 GitHub prerelease
 contains a source archive plus checksums when published
 (see [releasing](RELEASING.md)). Consumers
 pin the exact version plus tarball hash.
 Entries name user-visible changes only;
 commit history has the rest.
 
-## Unreleased
+## 0.4.0 source-only prerelease
+
+Changes since v0.3.0.
 
 - Attach XDP programs to a network interface with `attach_xdp`, in automatic,
   generic or native mode. Attach to user functions with `attach_uprobe` and
@@ -18,7 +20,9 @@ commit history has the rest.
 - The generic C interface gains `lmb_object_attach_xdp_v1`,
   `lmb_object_attach_uprobe_v1`, `lmb_object_program_name_v1` and
   `lmb_object_map_name_v1`. Existing calls and structs are unchanged.
-- Add an [XDP example](examples/xdp/README.md) that counts packets.
+- Add an [XDP example](examples/xdp/README.md) that counts packets. A live
+  test runs it with an object from clang and with one that
+  [MojoBPF](https://github.com/mingulov/mojobpf) 1.1.0 built from Mojo.
 - Remove the libbpf API inventory (`docs/api-coverage.json`) and its schema
   from the source tree. The library and both ABIs are unchanged.
 - The packaged tracepoint runner accepts `LMB_TRIGGER_WAIT_S` for the time

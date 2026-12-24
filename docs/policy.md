@@ -8,7 +8,7 @@ Every `vX.Y.Z` named here must exist as a git tag
 (pinned by the provenance gate); future releases are
 named without the `v` prefix until they are tagged.
 
-0.3.0 is a source-only prerelease: pin its source commit and source archive
+0.4.0 is a source-only prerelease: pin its source commit and source archive
 digest. Separately obtain the referenced Mojo SDK and pinned libbpf source.
 There is no new runtime archive digest because no runtime is distributed.
 Both ABI major 1 contracts and the existing soname remain. This version

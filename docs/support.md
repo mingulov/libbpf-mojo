@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
-# Support envelope (0.3.0 source prerelease, ABI v1)
+# Support envelope (0.4.0 source prerelease, ABI v1)
 
 The source distribution retains the historical runtime evidence below. It
 does not ship a new compiled artifact or establish new live compatibility.
