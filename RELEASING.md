@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 # Releasing libbpf-mojo source
 
-Releases are **source-only prereleases**. The version is the workspace
+Releases are **source only**. The version is the workspace
 version in [pixi.toml](pixi.toml), and the tag is `v` plus that version.
 Nothing else in the workflows or tests repeats it. To start a new version,
 change `pixi.toml` and add a file named after it in `release-notes/`. The
@@ -92,7 +92,7 @@ These are separate, explicit maintainer steps, not branch rehearsal:
    only if their evidence is correct. The isolated final job receives the
    already tested two files, not a rebuild. It verifies both GitHub artifact
    attestations, stages a draft, compares both GitHub asset digests to the
-   prepared bytes, and then publishes the prerelease. It never replaces an
+   prepared bytes, and then publishes the release. It never replaces an
    existing release or writes tags. If a failure leaves a draft, review it
    before any new action; do not rerun or overwrite it.
 

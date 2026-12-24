@@ -256,16 +256,16 @@ jobs:
             -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/release-notes.md"
           test -s "$RUNNER_TEMP/release-notes.md"
           gh release create "$TAG" "$ARCHIVE" "$CHECKSUMS" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --prerelease --latest=false --title "libbpf-mojo $VERSION (source only)" \
+            --verify-tag --draft --latest --title "libbpf-mojo $VERSION (source only)" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
           release_id=$(releases)
           [[ "$release_id" =~ ^[0-9]+$ ]]
           gh api "$repo/releases/$release_id" |
             jq -e --arg tag "$TAG" --arg archive "$ARCHIVE" --arg sums "$CHECKSUMS" \
               --arg sha "$ARCHIVE_SHA" --arg sumsha "$CHECKSUM_SHA" '
-              .draft and .prerelease and .tag_name == $tag and (.assets | length) == 2 and
+              .draft and (.prerelease | not) and .tag_name == $tag and (.assets | length) == 2 and
               any(.assets[]; .name == $archive and .state == "uploaded" and .digest == ("sha256:" + $sha)) and
               any(.assets[]; .name == $sums and .state == "uploaded" and .digest == ("sha256:" + $sumsha))'
           verify_tag
           gh api "$repo/releases/$release_id" --method PATCH -F draft=false |
-            jq -e --arg tag "$TAG" '.draft == false and .prerelease and .tag_name == $tag'
+            jq -e --arg tag "$TAG" '.draft == false and (.prerelease | not) and .tag_name == $tag'
