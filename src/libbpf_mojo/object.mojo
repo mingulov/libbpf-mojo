@@ -15,6 +15,8 @@ from libbpf_mojo._ffi import (
     GENERIC_OP_PROGRAM_CONFIGURE,
     GENERIC_OP_PROGRAM_INFO,
     GENERIC_OP_MAP_INFO,
+    GENERIC_OP_PROGRAM_NAME,
+    GENERIC_OP_MAP_NAME,
     GENERIC_OP_VIEW_REF,
     GENERIC_OP_VIEW_GEN,
     GENERIC_OP_VIEW_CHECK,
@@ -30,7 +32,7 @@ from libbpf_mojo._ffi import (
     ProgramOptionsV1,
     ProgramInfoV1,
 )
-from libbpf_mojo.error import LmbError, EINVAL, message_from_bytes
+from libbpf_mojo.error import LmbError, EINVAL, ENOENT, ENOSPC, message_from_bytes
 from libbpf_mojo.session import native_lib_path
 
 
@@ -160,6 +162,34 @@ def _program_metadata(
     )
 
 
+def _names(
+    mut lib: GenericLib, handle: UInt64, symbol: String, operation: UInt32
+) raises LmbError -> List[String]:
+    """Read names by index until the library reports the end."""
+    var names = List[String]()
+    var buffer = List[UInt8](length=256, fill=0)
+    while True:
+        var storage = Span(buffer)
+        var needed = UInt64(0)
+        var rc = lib.object_name(
+            symbol, operation, handle, UInt32(len(names)),
+            storage.unsafe_ptr(), UInt64(len(buffer)), Pointer(to=needed),
+        )
+        if rc == ENOSPC and needed > UInt64(len(buffer)):
+            buffer.resize(Int(needed), 0)
+            continue
+        if rc == ENOENT:
+            return names^
+        if rc != 0:
+            raise capture_generic_error(lib, operation, rc)
+        try:
+            names.append(String(from_utf8=Span(buffer)[: Int(needed)]))
+        except e:
+            raise LmbError(
+                operation, GENERIC_DOMAIN_BRIDGE, EINVAL, "name is not UTF-8"
+            )
+
+
 struct Object(Movable):
     """An external native owner, movable and never duplicable."""
 
@@ -265,6 +295,20 @@ struct Object(Movable):
         var rc = self._lib[].load_object(self._handle)
         if rc != 0:
             raise capture_generic_error(self._lib[], GENERIC_OP_OBJECT_LOAD, rc)
+
+    def program_names(mut self) raises LmbError -> List[String]:
+        """Every program in the object, in ELF order, loaded or not."""
+        return _names(
+            self._lib[], self._handle,
+            "lmb_object_program_name_v1", GENERIC_OP_PROGRAM_NAME,
+        )
+
+    def map_names(mut self) raises LmbError -> List[String]:
+        """Every map, including those libbpf makes for global data."""
+        return _names(
+            self._lib[], self._handle,
+            "lmb_object_map_name_v1", GENERIC_OP_MAP_NAME,
+        )
 
     def program(mut self, name: String) raises LmbError -> ProgramView:
         return ProgramView(self, name)

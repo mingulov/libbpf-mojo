@@ -24,6 +24,8 @@ from libbpf_mojo._ffi import (
     ProgramOptionsV1,
     TestOptionsV1,
     TestResultV1,
+    UprobeOptionsV1,
+    XdpOptionsV1,
 )
 from libbpf_mojo import read_u32_le, read_u64_le, read_u8_le
 
@@ -40,6 +42,8 @@ def test_sizes() raises:
     assert_equal(size_of[AttachOptionsV1](), 72)
     assert_equal(size_of[BufferOptionsV1](), 40)
     assert_equal(size_of[BufferStatsV1](), 48)
+    assert_equal(size_of[XdpOptionsV1](), 32)
+    assert_equal(size_of[UprobeOptionsV1](), 72)
 
 
 def test_alignments() raises:
@@ -54,6 +58,8 @@ def test_alignments() raises:
     assert_equal(align_of[AttachOptionsV1](), 8)
     assert_equal(align_of[BufferOptionsV1](), 8)
     assert_equal(align_of[BufferStatsV1](), 8)
+    assert_equal(align_of[XdpOptionsV1](), 8)
+    assert_equal(align_of[UprobeOptionsV1](), 8)
 
 
 def test_span_offsets() raises:
@@ -277,6 +283,41 @@ def test_buffer_stats_offsets() raises:
     assert_equal(read_u64_le(p, 40), UInt64(4))
 
 
+def test_xdp_options_offsets() raises:
+    var o = XdpOptionsV1(
+        UInt32(1), UInt32(32), GenericSpanV1(UInt64(0x81), UInt64(5)),
+        UInt32(7), UInt32(2),
+    )
+    var p = Pointer(to=o).unsafe_bitcast[UInt8]()
+    assert_equal(read_u32_le(p, 0), UInt32(1))
+    assert_equal(read_u32_le(p, 4), UInt32(32))
+    assert_equal(read_u64_le(p, 8), UInt64(0x81))
+    assert_equal(read_u64_le(p, 16), UInt64(5))
+    assert_equal(read_u32_le(p, 24), UInt32(7))
+    assert_equal(read_u32_le(p, 28), UInt32(2))
+
+
+def test_uprobe_options_offsets() raises:
+    var o = UprobeOptionsV1(
+        UInt32(1), UInt32(72), GenericSpanV1(UInt64(0x91), UInt64(5)),
+        GenericSpanV1(UInt64(0x92), UInt64(6)),
+        GenericSpanV1(UInt64(0x93), UInt64(7)),
+        UInt64(0x1122334455667788), Int32(-1), UInt32(1),
+    )
+    var p = Pointer(to=o).unsafe_bitcast[UInt8]()
+    assert_equal(read_u32_le(p, 0), UInt32(1))
+    assert_equal(read_u32_le(p, 4), UInt32(72))
+    assert_equal(read_u64_le(p, 8), UInt64(0x91))
+    assert_equal(read_u64_le(p, 16), UInt64(5))
+    assert_equal(read_u64_le(p, 24), UInt64(0x92))
+    assert_equal(read_u64_le(p, 32), UInt64(6))
+    assert_equal(read_u64_le(p, 40), UInt64(0x93))
+    assert_equal(read_u64_le(p, 48), UInt64(7))
+    assert_equal(read_u64_le(p, 56), UInt64(0x1122334455667788))
+    assert_equal(read_u32_le(p, 64), UInt32(0xFFFFFFFF))
+    assert_equal(read_u32_le(p, 68), UInt32(1))
+
+
 def run() raises -> Int:
     var suite = TestSuite()
     suite.test[test_sizes]()
@@ -291,6 +332,8 @@ def run() raises -> Int:
     suite.test[test_attach_options_offsets]()
     suite.test[test_buffer_options_offsets]()
     suite.test[test_buffer_stats_offsets]()
+    suite.test[test_xdp_options_offsets]()
+    suite.test[test_uprobe_options_offsets]()
     suite^.run()
     return 0
 

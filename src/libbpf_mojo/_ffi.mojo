@@ -12,10 +12,10 @@ operation is resolved and invoked here, and every argument is
 fixed-width. The session wrapper owns a ``NativeLib`` and never calls
 C directly.
 """
-from std.ffi import OwnedDLHandle
+from std.ffi import OwnedDLHandle, external_call
 from std.memory import MutPointer
 
-from libbpf_mojo.error import ENOENT, ENOSYS, LmbError
+from libbpf_mojo.error import ENODEV, ENOENT, ENOSYS, LmbError
 
 comptime OP_NONE = UInt32(0)
 comptime OP_OPEN = UInt32(1)
@@ -434,6 +434,8 @@ comptime GENERIC_OP_VIEW_REF = UInt32(15)
 comptime GENERIC_OP_VIEW_GEN = UInt32(16)
 comptime GENERIC_OP_VIEW_CHECK = UInt32(17)
 comptime GENERIC_OP_BUFFER_STATS = UInt32(20)
+comptime GENERIC_OP_PROGRAM_NAME = UInt32(21)
+comptime GENERIC_OP_MAP_NAME = UInt32(22)
 
 comptime GENERIC_DOMAIN_NONE = UInt32(0)
 comptime GENERIC_DOMAIN_POSIX = UInt32(1)
@@ -444,6 +446,10 @@ comptime GENERIC_DOMAIN_BRIDGE = UInt32(4)
 comptime ATTACH_FAMILY_TRACEPOINT = UInt32(1)
 comptime ATTACH_FAMILY_KPROBE = UInt32(3)
 comptime ATTACH_FAMILY_KRETPROBE = UInt32(4)
+
+comptime XDP_MODE_AUTO = UInt32(0)
+comptime XDP_MODE_GENERIC = UInt32(1)
+comptime XDP_MODE_NATIVE = UInt32(2)
 
 comptime AUTOLOAD_UNCHANGED = UInt32(0)
 comptime AUTOLOAD_ENABLE = UInt32(1)
@@ -602,6 +608,48 @@ struct BufferStatsV1(Copyable):
     var dropped: UInt64
 
 
+@fieldwise_init
+struct XdpOptionsV1(Copyable):
+    """Mirrors ``struct lmb_xdp_options_v1``: one interface attachment."""
+
+    var abi_version: UInt32
+    var struct_size: UInt32
+    var program: GenericSpanV1
+    var ifindex: UInt32
+    var mode: UInt32
+
+
+@fieldwise_init
+struct UprobeOptionsV1(Copyable):
+    """Mirrors ``struct lmb_uprobe_options_v1``: one user function probe."""
+
+    var abi_version: UInt32
+    var struct_size: UInt32
+    var program: GenericSpanV1
+    var binary: GenericSpanV1
+    var function: GenericSpanV1
+    var offset: UInt64
+    var pid: Int32
+    var retprobe: UInt32
+
+
+def interface_index(name: String) raises LmbError -> UInt32:
+    """The index of a network interface in the caller's namespace."""
+    var index = UInt32(0)
+    # A NUL byte would end the C string early and match a shorter name.
+    if not ("\0" in name):
+        var text = name.copy()
+        index = external_call["if_nametoindex", UInt32](
+            text.as_c_string_span().ptr()
+        )
+    if index == 0:
+        raise LmbError(
+            GENERIC_OP_ATTACH, GENERIC_DOMAIN_POSIX, ENODEV,
+            "unknown network interface '" + name + "'",
+        )
+    return index
+
+
 def generic_symbol_names() -> List[String]:
     """The twenty generic ABI symbols in header order."""
     var names = List[String]()
@@ -700,9 +748,11 @@ struct GenericLib(Movable):
                 String("unresolved lmb_object_open_v1"),
             )
 
-    def require_link(mut self) raises LmbError:
+    def require_link(
+        mut self, attach: String = "lmb_object_attach_v1"
+    ) raises LmbError:
         """Refuse an incomplete owner slice before native acquisition."""
-        for name in [String("lmb_object_attach_v1"), String("lmb_link_close_v1")]:
+        for name in [attach.copy(), String("lmb_link_close_v1")]:
             if not self.has_symbol(name.copy()):
                 raise LmbError(GENERIC_OP_ATTACH, GENERIC_DOMAIN_BRIDGE,
                                ENOSYS, "incomplete link library: " + name)
@@ -725,6 +775,45 @@ struct GenericLib(Movable):
         except e:
             raise LmbError(GENERIC_OP_ATTACH, GENERIC_DOMAIN_BRIDGE,
                            ENOSYS, "unresolved lmb_object_attach_v1")
+
+    def object_attach_xdp(
+        mut self, object_handle: UInt64, options: ImmPointer[XdpOptionsV1, _],
+        link_out: MutPointer[UInt64, _],
+    ) raises LmbError -> Int32:
+        try:
+            var function = self._handle.get_function[Int32]("lmb_object_attach_xdp_v1")
+            return function(object_handle, options, link_out)
+        except e:
+            raise LmbError(GENERIC_OP_ATTACH, GENERIC_DOMAIN_BRIDGE,
+                           ENOSYS, "unresolved lmb_object_attach_xdp_v1")
+
+    def object_attach_uprobe(
+        mut self, object_handle: UInt64, options: ImmPointer[UprobeOptionsV1, _],
+        link_out: MutPointer[UInt64, _],
+    ) raises LmbError -> Int32:
+        try:
+            var function = self._handle.get_function[Int32]("lmb_object_attach_uprobe_v1")
+            return function(object_handle, options, link_out)
+        except e:
+            raise LmbError(GENERIC_OP_ATTACH, GENERIC_DOMAIN_BRIDGE,
+                           ENOSYS, "unresolved lmb_object_attach_uprobe_v1")
+
+    def object_name(
+        mut self, symbol: String, operation: UInt32, object_handle: UInt64,
+        index: UInt32, storage: MutPointer[UInt8, _], capacity: UInt64,
+        needed: MutPointer[UInt64, _],
+    ) raises LmbError -> Int32:
+        """Call one of the two name functions, which share a signature.
+
+        C takes the output span by value. On x86-64 a struct of two words
+        is passed as the two words, so they are separate arguments here.
+        """
+        try:
+            var function = self._handle.get_function[Int32](symbol)
+            return function(object_handle, index, storage, capacity, needed)
+        except e:
+            raise LmbError(operation, GENERIC_DOMAIN_BRIDGE,
+                           ENOSYS, "unresolved " + symbol)
 
     def close_link(mut self, link: MutPointer[UInt64, _]) raises LmbError -> Int32:
         try:
