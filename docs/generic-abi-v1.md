@@ -93,7 +93,16 @@ int32_t lmb_program_test_run_v1(struct lmb_object *object,
     struct lmb_program_test_result_v1 *out);
 int32_t lmb_object_attach_v1(struct lmb_object *object,
     const struct lmb_attach_options_v1 *opts, struct lmb_link **out);
+/* Optional XDP, user probe and name functions. */
+int32_t lmb_object_attach_xdp_v1(struct lmb_object *object,
+    const struct lmb_xdp_options_v1 *opts, struct lmb_link **out);
+int32_t lmb_object_attach_uprobe_v1(struct lmb_object *object,
+    const struct lmb_uprobe_options_v1 *opts, struct lmb_link **out);
 int32_t lmb_link_close_v1(struct lmb_link **link);
+int32_t lmb_object_program_name_v1(struct lmb_object *object,
+    uint32_t index, struct lmb_out_span_v1 out, uint64_t *needed);
+int32_t lmb_object_map_name_v1(struct lmb_object *object,
+    uint32_t index, struct lmb_out_span_v1 out, uint64_t *needed);
 int32_t lmb_buffer_open_v1(struct lmb_object *object,
     const struct lmb_buffer_options_v1 *opts,
     struct lmb_buffer **out);
@@ -441,8 +450,77 @@ Link close consumes ownership even on destruction failure. Null-cell and TLS
 rules remain unchanged. Independently owned links close in caller order; callers
 attach exit before entry and close entry before exit where their window protocol
 requires it. The session API provides an ordered transaction and reverse detach.
-Generic tracing, LSM, extension, uprobe and iterator attachment remain outside
-this interface. See [support](support.md) for declarative minimum requirements.
+XDP and user probes have [their own calls](#xdp-and-user-probe-options). Generic
+tracing, LSM, extension and iterator attachment remain outside this interface.
+See [support](support.md) for declarative minimum requirements.
+
+## XDP and user probe options
+
+```c
+struct lmb_xdp_options_v1 {
+    uint32_t abi_version;        /* 0 */
+    uint32_t struct_size;        /* 4, must be 32 */
+    struct lmb_span_v1 program;  /* 8, BPF program name, required */
+    uint32_t ifindex;            /* 24, 1..2147483647 */
+    uint32_t mode;               /* 28, LMB_XDP_MODE_* */
+};                               /* size 32, align 8 */
+
+struct lmb_uprobe_options_v1 {
+    uint32_t abi_version;        /* 0 */
+    uint32_t struct_size;        /* 4, must be 72 */
+    struct lmb_span_v1 program;  /* 8, BPF program name, required */
+    struct lmb_span_v1 binary;   /* 24, path of the binary, required */
+    struct lmb_span_v1 function; /* 40, may be empty when offset is set */
+    uint64_t offset;             /* 56, added to the function; 0 for its return */
+    int32_t pid;                 /* 64, -1 all, 0 self, else that process */
+    uint32_t retprobe;           /* 68, 0 entry, 1 return */
+};                               /* size 72, align 8 */
+```
+
+The four functions of this section are optional additions to
+`LIBBPF_MOJO_GENERIC_1`. Existing calls and records are unchanged. Both attach
+calls use operation `ATTACH`, follow the output, ownership and close rules of
+`lmb_object_attach_v1`, and return a link for `lmb_link_close_v1`. Options are
+checked before the object, and everything before any kernel call.
+
+`lmb_object_attach_xdp_v1` runs a program on the packets that an interface
+receives. The interface index belongs to the caller's network namespace.
+`LMB_XDP_MODE_AUTO` (0) lets the kernel choose the driver or the generic path,
+`LMB_XDP_MODE_GENERIC` (1) and `LMB_XDP_MODE_NATIVE` (2) require one of them.
+Another mode or index 0 is `BRIDGE/-EINVAL`. The program must be an XDP program
+for an interface; one for a CPU or device map is `BRIDGE/-EOPNOTSUPP`. The
+bridge creates a kernel BPF link and owns its descriptor, so the program is
+detached when the link closes or the process ends. Kernel refusals keep their
+signed code in domain `KERNEL`: `-EBUSY` or `-EEXIST` when another XDP program
+holds the interface, which stays attached, and `-EOPNOTSUPP` when the driver
+lacks the mode. Closing succeeds after the interface is gone. A failed close of
+an XDP link reports domain `POSIX`.
+
+`lmb_object_attach_uprobe_v1` runs a program at a place in a binary. The path is
+raw bytes, 1 to 4096 without NUL. The function is a name of at most 256 bytes
+from the dynamic or full symbol table; with an empty function, `offset` counts
+from the start of the file. An empty function with offset 0, an offset above
+2^63-1, a `pid` below -1 or a `retprobe` above 1 is `BRIDGE/-EINVAL`. The program
+section must be `uprobe` or `uprobe.s` for an entry probe, `uretprobe` or
+`uretprobe.s` for a return probe, optionally with a `/` target, which is ignored.
+Others are `BRIDGE/-EOPNOTSUPP`. Pinned libbpf resolves the function. Its errors
+keep their signed code in domain `LIBBPF`, and the message names the function and
+the binary: `-ENOENT` for a missing file or function (also in a stripped binary),
+`-ESRCH` for a missing process. The bridge requires a kernel BPF link for the
+probe and refuses with `-EOPNOTSUPP` rather than use tracefs events, which would
+outlive the process. A return probe must sit at the start of a function, because
+the kernel takes the return address from the stack there. A return probe with a
+function name and a nonzero `offset` is therefore `BRIDGE/-EINVAL`. With an empty
+function the bridge cannot check the place: a file offset that is not the start
+of a function can crash the traced process.
+
+`lmb_object_program_name_v1` and `lmb_object_map_name_v1` copy the name at an
+index, in ELF order, before or after loading. Maps include those that libbpf
+makes for global data. The bytes have no terminator, and `*needed` is their
+number. `BRIDGE/-ENOSPC` sets `*needed` and copies nothing when `out` is too
+short; `BRIDGE/-ENOENT` marks the end. `out` and `needed` must not overlap.
+Every refusal but `-ENOSPC` clears `*needed`. The operations are
+`PROGRAM_NAME` (21) and `MAP_NAME` (22).
 
 ## Buffer options
 
@@ -647,7 +725,11 @@ pointers-before-state position.
   return `BRIDGE`/`-EOPNOTSUPP` without execution.
 - `object_attach`: `*out` cleared first, null on failure,
   no links leaked. Unknown programs report
-  `BRIDGE`/`-ENOENT`.
+  `BRIDGE`/`-ENOENT`. `object_attach_xdp` and
+  `object_attach_uprobe` do the same.
+- `program_name`, `map_name`: the name bytes are untouched on
+  any failure. `*needed` is the length on success and
+  `-ENOSPC`, and 0 otherwise.
 - `link_close`, `buffer_close`: free own resource, drop
   the object reference, null the handle, then report the
   first teardown error or 0. Null cells are no-op successes
@@ -757,8 +839,8 @@ through `LIBBPF_1.7.0`) and public headers installed under
 object open/load/close, map iteration and pin-path clearing,
 program find/type/attach-type/insn-count/autoload/log
 getters and setters, pre-load attach-target setting, map
-geometry and element lookup/update, test-run, tracepoint
-attach, link destroy, ring-buffer new/poll/consume/epoll/free,
+geometry and element lookup/update, test-run, tracepoint,
+probe and user probe attach, link create and destroy, ring-buffer new/poll/consume/epoll/free,
 CPU counting, error decoding, print silencing, and BTF parse/free
 for eager custom-BTF path validation, plus `bpf_prog_load` forwarding
 to observe terminal per-program load results. The pinned object-open API

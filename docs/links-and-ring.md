@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 # Explicit links and ring consumers
 
-Import `Link` and `attach_tracepoint` from `libbpf_mojo.link`, and
+Import `Link` and the attach functions from `libbpf_mojo.link`, and
 `Buffer`, `BufferPollResult` and `open_ring` from `libbpf_mojo.buffer`.
 Both owners are movable and cannot be copied. Module imports do not load
 a native library. Their native contract is [generic ABI v1](generic-abi-v1.md).
@@ -35,6 +35,7 @@ generation before acquisition, then uses that view's original native library,
 object handle and copied name. Loading does not attach. A tracepoint request
 requires a tracepoint program and explicit category/event names. The
 [probe interfaces](#typed-kernel-probes) take an explicit symbol instead.
+[XDP and user probes](#xdp-and-user-probes) have their own functions.
 Flags must be zero. A ring requires a RINGBUF map, a maximum record size
 of 1..4096 bytes and exactly one staging slot.
 
@@ -106,6 +107,57 @@ packages. These host controls do not qualify successful kernel loading,
 attachment, event production, target cleanup, multithreaded/weak-memory behavior
 or performance. See the [support envelope](support.md) for the live bridge
 floor and the stricter minimum for the packaged demo.
+
+## XDP and user probes
+
+```mojo
+def attach_xdp(
+    mut program: ProgramView, interface: String,
+    mode: UInt32 = XDP_MODE_AUTO,
+) raises LmbError -> Link
+
+def attach_uprobe(
+    mut program: ProgramView, binary: String, function: String,
+    offset: UInt64 = 0, pid: Int32 = -1,
+) raises LmbError -> Link
+
+# attach_uretprobe takes the same arguments as attach_uprobe.
+
+# Object, before or after load:
+def program_names(mut self) raises LmbError -> List[String]
+def map_names(mut self) raises LmbError -> List[String]
+```
+
+```mojo
+var object = Object.open_with_lib(Span(elf), "/opt/libbpf-mojo/lib/libbpf_mojo.so.1")
+object.load()
+var program = object.program("count_packets")
+var link = attach_xdp(program, "eth0")
+```
+
+`attach_xdp` looks the interface up by name in the caller's network namespace
+and names it in the error when it does not exist. `XDP_MODE_AUTO` lets the
+kernel choose; `XDP_MODE_GENERIC` and `XDP_MODE_NATIVE`, from `libbpf_mojo`,
+require the generic path or driver support. An interface holds one program. A
+second attachment is refused, whoever made the first, and the first keeps
+running. The program is detached when the link closes or the process ends, even
+by a signal. If the interface disappears first, closing still succeeds. The
+[XDP example](../examples/xdp/README.md) is a complete program.
+
+`attach_uprobe` runs a program when a function is entered, `attach_uretprobe`
+when it returns. The program's ELF section must be `uprobe` or `uretprobe`, or
+the sleepable form with `.s`. Use an absolute path for the binary: libbpf
+searches the usual directories for a name without a slash. The function must be
+in a symbol table of the binary. For a stripped binary pass an empty name and
+the offset in the file. Otherwise `offset` is added to the function. A return
+probe must sit at the start of a function, so with a function name its `offset`
+must be 0. With an empty name the place cannot be checked: a file offset that is
+not the start of a function can crash the traced process. `pid` is -1 for every process, 0 for the calling process, or a process
+ID. Errors name both the function and the binary.
+
+These links follow the ownership rules above: they stay valid after the view
+and the object are closed or released. The functions need a library that has
+them; an older one is refused with `-ENOSYS` before anything is attached.
 
 ## Typed kernel probes
 

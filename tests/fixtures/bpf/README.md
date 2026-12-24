@@ -96,3 +96,15 @@ and the attachment boundary, and feed controlled mapped ring records to
 the actual pinned libbpf reader. No host fixture load, attach or BPF
 syscall executes. The 16-byte transport payload frames to 24 bytes;
 the 32-byte fixture payload would frame to 40 bytes in later live tests.
+
+## Attachment targets
+
+`attach_targets.bpf.c` counts what XDP and user probe attachment should
+deliver. Its `counts` array holds frames seen by `count_frames` and by
+`other_frames`, function entries and the sum of their first arguments, and
+function returns and the sum of their values. Only frames with EtherType
+`0x88b5` (local experimental) count, so other traffic on the interface
+cannot change an expected number. `on_cpumap`, `on_multi` and `on_kprobe`
+are programs that these attachments must refuse; the `spare` map gives the
+name listing a second entry. Host tests parse the object and replace the
+kernel calls; `tools/test live-attach` loads it.

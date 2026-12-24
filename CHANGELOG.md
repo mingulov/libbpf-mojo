@@ -10,6 +10,15 @@ commit history has the rest.
 
 ## Unreleased
 
+- Attach XDP programs to a network interface with `attach_xdp`, in automatic,
+  generic or native mode. Attach to user functions with `attach_uprobe` and
+  `attach_uretprobe`. The links are detached when the process ends.
+- List what an object contains with `Object.program_names()` and
+  `Object.map_names()`, before or after loading.
+- The generic C interface gains `lmb_object_attach_xdp_v1`,
+  `lmb_object_attach_uprobe_v1`, `lmb_object_program_name_v1` and
+  `lmb_object_map_name_v1`. Existing calls and structs are unchanged.
+- Add an [XDP example](examples/xdp/README.md) that counts packets.
 - Remove the libbpf API inventory (`docs/api-coverage.json`) and its schema
   from the source tree. The library and both ABIs are unchanged.
 - The packaged tracepoint runner accepts `LMB_TRIGGER_WAIT_S` for the time

@@ -56,7 +56,7 @@ starts nothing. The jobs run side by side:
 | `source-export` | Two builds from a Git-free source export |
 | `passive` | First use on Ubuntu and Fedora without network or privileges |
 | `package` | Packaged consumers, then the compiler-free clean room |
-| `privileged` | Live C tests, tracepoint and cleanup fixtures, library override refusal |
+| `privileged` | Live C tests, tracepoint, XDP, user probe and cleanup fixtures, library override refusal |
 | `ci` | Passes only when every job above succeeded |
 
 `ci` is the one required check. A skipped, cancelled or failed job fails it.
