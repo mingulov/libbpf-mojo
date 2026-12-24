@@ -55,6 +55,7 @@ use matching modules and bridge for a published bundle.
 `tools/test --help` lists the suites: native layout and
 transport contracts, Mojo ownership and decoding, live
 tracepoint attachment with an independent workload ledger,
+live XDP and user probe attachment,
 cleanup/FD stability, packaging (manifest hashes, standalone
 consumer, clean-room negatives), the demo runner, and
 unprivileged self-tests. A skipped privileged suite is
@@ -120,8 +121,19 @@ exact environment; nothing else is claimed:
   negatives. Installed-consumer kernel execution stays
   `NOT_RUN` by lane design.
 
-Still unqualified everywhere: XDP attachment (only XDP
-test-run is exercised), tracing-target configuration on a
+`tools/test live-attach` came later and has its own record: it
+passed on Linux 7.0.0-1021-aws, the `ubuntu-26.04` runner of the
+[CI workflow](https://github.com/mingulov/libbpf-mojo/actions/runs/51476802753),
+and runs again for every pull request. On a veth pair it
+qualifies XDP attachment in automatic, generic and native mode,
+refusal while another program holds the interface, detachment by
+close and by a killed owner, and close after the interface is
+deleted. It also qualifies entry and return user probes with
+exact call counts, process selection, offsets, and refusal of a
+missing function and a stripped binary. Physical network drivers
+stay unqualified.
+
+Still unqualified everywhere: tracing-target configuration on a
 live load, kernel map deletion and key traversal, the
 stats snapshot over a live buffer, Mojo typed map/test-run
 kernel execution, installed-consumer kernel execution,
@@ -290,8 +302,9 @@ bpf_program__attach_kprobe adapter, with retprobe false/true, offset zero and
 no cookies or multi-probe options. Libbpf chooses its supported perf/link or
 legacy mechanism. The bridge never bypasses a refusal. The program must have
 BPF_PROG_TYPE_KPROBE and a matching kprobe or kretprobe ELF section (bare or
-slash-prefixed target). Uprobes, multi-probes and iterators are outside this
-interface. No entry/return pairing, settled-window or target-lifetime guarantee
+slash-prefixed target). Multi-probes and iterators are outside this interface.
+User probes have [their own call](generic-abi-v1.md#xdp-and-user-probe-options),
+which accepts only a kernel BPF link and has no legacy fallback. No entry/return pairing, settled-window or target-lifetime guarantee
 follows from link ownership or successful teardown.
 
 Probe symbols use the bounded ASCII grammar `[module:]identifier`: the optional

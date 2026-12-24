@@ -347,7 +347,8 @@ clean-room packaging. `tools/test live-tracepoint` reconciles
 128 real observations on the Mojo lane and repeats them on a C
 reference consumer of the identical object; `tools/test cleanup`
 injects bad attach, bad object, post-first-link failure, and
-interrupted poll; `tools/test package` rebuilds the tarball and
+interrupted poll; `tools/test live-attach` attaches XDP and user
+probes, with its interfaces in a network namespace of its own; `tools/test package` rebuilds the tarball and
 runs it in a fresh container with neither compiler nor Pixi;
 `tools/test runner` and `tools/test selftest` cover runner
 teardown and the Python probes without privilege. As an ordinary user,

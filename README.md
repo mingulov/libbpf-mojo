@@ -68,6 +68,11 @@ These source-tree commands are not commands shipped in v0.2.2.
   [links and ring consumers](docs/links-and-ring.md). Loading and attaching
   are separate operations. The [tracepoint example](examples/tracepoint/README.md)
   needs an isolated environment with collection privileges.
+- **Attach to a network interface or a function:** `attach_xdp` runs a
+  program on the packets an interface receives; `attach_uprobe` and
+  `attach_uretprobe` run one when a function of a binary is called or
+  returns. See the [XDP example](examples/xdp/README.md) and
+  [the guide](docs/links-and-ring.md#xdp-and-user-probes).
 
 One poll delivers at most one frame. If only 23 bytes are available for
 a 24-byte frame, the bridge writes nothing, reports the required size and

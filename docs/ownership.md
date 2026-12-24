@@ -74,13 +74,16 @@ link. Tracepoints require a matching program, category and event. This
 development tree also accepts an explicit symbol for an entry or return
 kernel probe with a matching program and section. These added families
 have no live qualification for this candidate. See the [generic ABI](generic-abi-v1.md)
-for target and program checks.
+for target and program checks. `lmb_object_attach_xdp_v1` and
+`lmb_object_attach_uprobe_v1` return the same kind of link.
 
 Each successful link or buffer adds one native parent reference. A failed
 creation unwinds only that call's resources, leaving previous children
 usable. Native link close destroys its link, nulls/frees the child and
 drops the reference even when destruction reports an error. Explicit
-close reports the signed libbpf error after that cleanup.
+close reports the signed libbpf error after that cleanup. An XDP link holds
+a kernel link descriptor instead of a libbpf link. The kernel detaches the
+program when the last descriptor closes, also when the process is killed.
 
 `lmb_buffer_open_v1` requires a loaded named ring map and owns the pinned
 libbpf consumer, its C callback state and one copied 4,096-byte slot. It
