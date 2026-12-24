@@ -19,6 +19,8 @@ commit history has the rest.
 - `lmb_poll` and `lmb_buffer_poll_v1` take records that are already in the
   ring before they wait. A record submitted without a wakeup used to cost
   the whole timeout.
+- `LOG_ON_FAILURE` loads without a log first and asks for one only after a
+  refusal. A valid program no longer fails because its log is too long.
 
 ## 0.3.0 source-only prerelease
 

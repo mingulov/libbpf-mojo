@@ -287,6 +287,29 @@ lmb_test(poll_semantics)
 lmb_test(attach_rollback)
 lmb_test(map_access)
 
+# Logs of real verifier runs, against the shipped generic interface.
+add_custom_command(
+  OUTPUT ${CMAKE_BINARY_DIR}/fixtures/verifier_log.bpf.o
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/fixtures
+  COMMAND ${CLANG_EXE} --target=bpf -O2 -g -Wall
+    -I${LIBBPF_ROOT}/include
+    -I/usr/include/${CMAKE_SYSTEM_PROCESSOR}-linux-gnu
+    -c ${LMB_ROOT}/tests/fixtures/bpf/verifier_log.bpf.c
+    -o ${CMAKE_BINARY_DIR}/fixtures/verifier_log.bpf.o
+  DEPENDS ${LMB_ROOT}/tests/fixtures/bpf/verifier_log.bpf.c
+  VERBATIM)
+add_custom_target(verifier_log_fixture ALL
+  DEPENDS ${CMAKE_BINARY_DIR}/fixtures/verifier_log.bpf.o)
+add_dependencies(verifier_log_fixture libbpf_external)
+add_executable(test_verifier_log ${LMB_ROOT}/tests/native/verifier_log.c)
+target_include_directories(test_verifier_log PRIVATE
+  include ${LMB_ROOT}/tests/native ${LIBBPF_ROOT}/include)
+target_link_libraries(test_verifier_log PRIVATE lmb libbpf_static elf z)
+add_dependencies(test_verifier_log verifier_log_fixture)
+add_test(NAME verifier_log COMMAND test_verifier_log
+  ${CMAKE_BINARY_DIR}/fixtures/verifier_log.bpf.o)
+set_tests_properties(verifier_log PROPERTIES SKIP_RETURN_CODE 77)
+
 # Parse and inspect real libbpf objects. The load boundary is intercepted
 # with failures and scripted program outcomes; every BPF syscall is
 # intercepted before execution and unexpected requests abort the test.

@@ -54,6 +54,11 @@ enum {
     LMB_LOG_ALWAYS = 2
 };
 
+/* Object option flags. */
+enum {
+    LMB_OBJECT_LOG_KEEP_END = 1
+};
+
 enum {
     LMB_MAP_UPDATE_ANY = 0,
     LMB_MAP_UPDATE_NOEXIST = 1,

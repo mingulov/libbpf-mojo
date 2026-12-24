@@ -28,7 +28,10 @@ int __real_bpf_prog_load(enum bpf_prog_type type, const char *name,
 /* The bundled libbpf calls this hidden link wrapper. Its retained-mode
  * caller buffers are unique per program and stay unchanged through
  * retries; bpf_prog_load returns the terminal result before object-level
- * rollback clears FDs. Forward options, result and errno unchanged. */
+ * rollback clears FDs. At log level 0 the object loader passes no buffer
+ * on its first try, so that call names no program. It passes the buffer
+ * when it loads a refused program again, and that result is the terminal
+ * one. Forward options, result and errno unchanged. */
 int __wrap_bpf_prog_load(enum bpf_prog_type type, const char *name,
     const char *license, const struct bpf_insn *insns, size_t count,
     struct bpf_prog_load_opts *opts) {
@@ -43,6 +46,9 @@ int __wrap_bpf_prog_load(enum bpf_prog_type type, const char *name,
         for (size_t i = 0; i < obj->program_count; i++) {
             if (obj->programs[i].log == log) {
                 obj->programs[i].load_failed = code < 0;
+                if (opts->sz >= offsetof(struct bpf_prog_load_opts, log_true_size) +
+                                sizeof(opts->log_true_size))
+                    obj->programs[i].log_written = opts->log_true_size;
                 break;
             }
         }
@@ -174,7 +180,8 @@ int32_t lmb_object_open_v1(const uint8_t *elf, uint64_t elf_bytes,
         !lmb_generic_check_span(opts->custom_btf.ptr, opts->custom_btf.len) ||
         (opts->custom_btf.len && memchr(opts->custom_btf.ptr, 0, (size_t)opts->custom_btf.len)))
         return fail(op, 4, -EINVAL, "invalid input span");
-    if (opts->log_level > 2 || opts->flags || opts->_reserved || opts->log_capacity > 1048576)
+    if (opts->log_level > 2 || (opts->flags & ~(uint32_t)LMB_OBJECT_LOG_KEEP_END) ||
+        opts->_reserved || opts->log_capacity > 1048576)
         return fail(op, 4, -EINVAL, "unsupported object options");
     if (elf_bytes > LMB_GENERIC_MAX_ELF_BYTES)
         return fail(op, 1, -ENOMEM, "ELF exceeds size bound");
@@ -191,6 +198,7 @@ int32_t lmb_object_open_v1(const uint8_t *elf, uint64_t elf_bytes,
     memcpy(obj->elf, elf, obj->elf_len);
     obj->log_level = opts->log_level;
     obj->log_capacity = (size_t)opts->log_capacity;
+    obj->log_keep_end = (opts->flags & LMB_OBJECT_LOG_KEEP_END) != 0;
     libbpf_set_print(NULL);
     if (obj->custom_btf) {
         struct btf *btf = btf__parse(obj->custom_btf, NULL);
@@ -201,7 +209,10 @@ int32_t lmb_object_open_v1(const uint8_t *elf, uint64_t elf_bytes,
     native.sz = sizeof(native);
     native.object_name = obj->name;
     native.btf_custom_path = obj->custom_btf;
-    native.kernel_log_level = obj->log_level ? 1 : 0;
+    /* At level 0 libbpf loads without a log and asks for one only after a
+     * refusal. A log on the first try is slower, and a program that is fine
+     * fails when its log outgrows the buffer. */
+    native.kernel_log_level = obj->log_level == 2 ? 1 : 0;
     native.bpf_token_path = "";
     obj->obj = bpf_object__open_mem(obj->elf, obj->elf_len, &native);
     code = (int32_t)libbpf_get_error(obj->obj);
@@ -233,7 +244,7 @@ int32_t lmb_object_open_v1(const uint8_t *elf, uint64_t elf_bytes,
         code = bpf_program__set_log_buf(program, state->log,
                                         state->log ? LMB_KERNEL_LOG_WORKING_SIZE : 0);
         if (code) goto native_failed;
-        code = bpf_program__set_log_level(program, obj->log_level ? 1 : 0);
+        code = bpf_program__set_log_level(program, obj->log_level == 2 ? 1 : 0);
         if (code) goto native_failed;
     }
     atomic_init(&obj->refs, 1); obj->external = 1;
@@ -308,6 +319,18 @@ int32_t lmb_object_configure_program_v1(struct lmb_object *obj,
     return 0;
 }
 
+/* Where the last room bytes of the text start, moved forward to a line
+ * start unless no whole line fits. */
+static size_t log_tail(const char *log, size_t len, size_t room) {
+    size_t start;
+    const char *line;
+    if (len <= room) return 0;
+    start = len - room;
+    if (log[start - 1] == '\n') return start;
+    line = memchr(log + start, '\n', room);
+    return line && line + 1 < log + len ? (size_t)(line + 1 - log) : start;
+}
+
 int32_t lmb_object_load_v1(struct lmb_object *obj) {
     const uint32_t op = LMB_GENERIC_OP_OBJECT_LOAD;
     int32_t code;
@@ -325,9 +348,17 @@ int32_t lmb_object_load_v1(struct lmb_object *obj) {
     obj->loaded = code == 0;
     for (size_t i = 0; i < obj->program_count; i++) {
         struct lmb_program_state *state = &obj->programs[i];
-        if (state->log && (obj->log_level == 2 || state->load_failed))
-            state->log_actual = strnlen(state->log, obj->log_capacity);
-        else {
+        state->log_len = 0;
+        if (state->log && (obj->log_level == 2 || state->load_failed)) {
+            state->log_len = strnlen(state->log, obj->log_keep_end ?
+                LMB_KERNEL_LOG_WORKING_SIZE : obj->log_capacity);
+            state->log_actual = state->log_len;
+            /* The count includes the NUL. Below the buffer size it can
+             * exceed the text without any loss: the verifier rewinds its
+             * log when it leaves a path that was fine. */
+            if (obj->log_keep_end && state->log_written > LMB_KERNEL_LOG_WORKING_SIZE)
+                state->log_actual = state->log_written - 1;
+        } else {
             state->log_actual = 0;
             if (state->log) memset(state->log, 0, obj->log_capacity);
         }
@@ -370,9 +401,19 @@ int32_t lmb_object_program_info_v1(struct lmb_object *obj,
     out->generation = obj->generation;
     out->autoload = bpf_program__autoload(program) ? 1 : 0;
     out->log_actual = state->log_actual;
-    out->log_truncated = state->log_actual > log.len;
-    size_t copied = state->log_actual < log.len ? state->log_actual : (size_t)log.len;
-    if (copied) memcpy(log.ptr, state->log, copied);
+    size_t start = 0, copied = state->log_len;
+    if (obj->log_keep_end) {
+        size_t room = obj->log_capacity < log.len ? obj->log_capacity : (size_t)log.len;
+        /* After an overflow the buffer itself starts inside a line. */
+        if (copied && state->log_actual > copied && room >= copied) room = copied - 1;
+        start = log_tail(state->log, copied, room);
+        copied -= start;
+        if (log.len > copied) memset(log.ptr + copied, 0, (size_t)log.len - copied);
+    } else if (copied > log.len) {
+        copied = (size_t)log.len;
+    }
+    out->log_truncated = state->log_actual > copied;
+    if (copied) memcpy(log.ptr, state->log + start, copied);
     lmb_generic_clear();
     return 0;
 }

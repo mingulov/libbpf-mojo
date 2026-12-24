@@ -454,10 +454,10 @@ static void part_b1(struct gen_api *g) {
           "b1-long-struct", "oversized struct must fail cleared");
 
     make_oopts(&o);
-    o.flags = 1;
+    o.flags = 2;
     CHECK(g->open(garbage_elf, sizeof(garbage_elf), &o, &obj) ==
               -EINVAL,
-          "b1-flags", "nonzero flags must fail");
+          "b1-flags", "unknown flags must fail");
     make_oopts(&o);
     o._reserved = 1;
     CHECK(g->open(garbage_elf, sizeof(garbage_elf), &o, &obj) ==

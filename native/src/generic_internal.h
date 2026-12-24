@@ -11,7 +11,9 @@ struct lmb_program_state {
     struct bpf_program *program;
     char *attach_target;
     char *log;
-    size_t log_actual;
+    size_t log_len;       /* retained text in log */
+    uint64_t log_actual;  /* reported length, never below log_len */
+    uint32_t log_written; /* the kernel's own count for the last load */
     unsigned load_failed;
 };
 
@@ -25,6 +27,7 @@ struct lmb_object {
     size_t program_count;
     uint32_t log_level;
     size_t log_capacity;
+    unsigned log_keep_end;
     uint64_t generation;
     /* Shared by concurrent views: ref/unref only through atomics.
      * `external` stays single-owner (release), read alongside. */

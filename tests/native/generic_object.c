@@ -44,7 +44,7 @@ static unsigned attach_target_calls;
 enum load_case {
     LOAD_LEGACY_FAILURE, LOAD_MIXED, LOAD_BEFORE_PROGRAMS, LOAD_AFTER_PROGRAMS,
     LOAD_RETRY_SUCCESS, LOAD_RETRY_FAILURE, LOAD_UNKNOWN_BUFFER,
-    LOAD_RECORD_RETRY_SUCCESS
+    LOAD_RECORD_RETRY_SUCCESS, LOAD_LONG_REFUSAL
 };
 static enum load_case load_case;
 static struct lmb_object *nested_object;
@@ -56,29 +56,24 @@ static unsigned expected_log_level, scripted_at, scripted_count;
 static int record_retry;
 static int scripted_results[2];
 static const char *scripted_log;
+static uint32_t scripted_true_size;
+static unsigned expected_first_level;
+static char long_log[40000];
 static unsigned mock_program_requests, mock_memcg_probes, allow_memcg_probe;
 static const char first_success[] = "first verified successfully\n";
 static const char first_failure[] = "first verifier failure\n";
 static const char second_failure[] = "second verifier failure\n";
 static const char second_success[] = "second verified successfully\n";
 
-static void program_attempt(struct bpf_program *prog, const char *log,
-                            int terminal, int retry, char *alternate_buffer,
-                            size_t alternate_size) {
+/* One bpf_prog_load call of libbpf's object loader. */
+static int load_request(struct bpf_program *prog, const char *log, int terminal,
+                        int retry, char *buffer, size_t size, unsigned level) {
     struct bpf_prog_load_opts opts = {0};
     uint32_t function_info[4] = {0};
-    size_t size = 0;
-    const char *buffer = bpf_program__log_buf(prog, &size);
-    /* The kernel needs working room for the running verifier log
-     * (several KiB here) or the load fails before retention can
-     * truncate anything, so the bridge must hand libbpf a fixed
-     * working buffer instead of the retention-sized one. */
-    CHECK((buffer == NULL && size == 0) ||
-          (buffer != NULL && size == 1048576));
     opts.sz = sizeof(opts);
-    opts.log_buf = alternate_buffer ? alternate_buffer : (char *)buffer;
-    opts.log_size = (uint32_t)(alternate_buffer ? alternate_size : size);
-    opts.log_level = alternate_buffer ? 1 : bpf_program__log_level(prog);
+    opts.log_buf = buffer;
+    opts.log_size = (uint32_t)size;
+    opts.log_level = level;
     opts.attempts = 3;
     if (retry == 2) {
         opts.func_info = function_info;
@@ -87,9 +82,9 @@ static void program_attempt(struct bpf_program *prog, const char *log,
     }
     expected_insns = bpf_program__insns(prog);
     expected_insn_count = bpf_program__insn_cnt(prog);
-    expected_log_buffer = opts.log_level ? opts.log_buf : NULL;
-    expected_log_size = opts.log_level ? opts.log_size : 0;
-    expected_log_level = opts.log_level;
+    expected_log_buffer = level ? buffer : NULL;
+    expected_log_size = level ? size : 0;
+    expected_log_level = level;
     scripted_log = log;
     scripted_at = 0;
     scripted_count = retry ? 2 : 1;
@@ -104,11 +99,41 @@ static void program_attempt(struct bpf_program *prog, const char *log,
     CHECK(code == terminal);
     CHECK(errno == (terminal < 0 ? -terminal : retry == 2 ? E2BIG : retry ? EAGAIN : ENOTTY));
     CHECK(scripted_at == scripted_count);
-    CHECK(opts.log_buf == (alternate_buffer ? alternate_buffer : (char *)buffer) &&
-          opts.log_size == (alternate_buffer ? alternate_size : size));
+    CHECK(opts.log_buf == buffer && opts.log_size == size);
     CHECK(!record_retry || (opts.func_info == function_info &&
                            opts.func_info_rec_size == sizeof(function_info)));
     expected_insns = NULL;
+    return code;
+}
+
+/* The pinned object loader passes no buffer at level 0. When that load
+ * fails it loads once more at level 1, into the program's buffer or, when
+ * the program has none, into one of its own. */
+static void program_attempt(struct bpf_program *prog, const char *log,
+                            int terminal, int retry, char *alternate_buffer,
+                            size_t alternate_size) {
+    static char own[65536];
+    size_t size = 0;
+    char *buffer = (char *)bpf_program__log_buf(prog, &size);
+    unsigned level = bpf_program__log_level(prog);
+    /* The kernel needs working room for the running verifier log
+     * (several KiB here) or the load fails before retention can
+     * truncate anything, so the bridge must hand libbpf a fixed
+     * working buffer instead of the retention-sized one. */
+    CHECK((buffer == NULL && size == 0) ||
+          (buffer != NULL && size == 1048576));
+    /* Only a caller who wants every log pays for one on the first try. */
+    CHECK(level == expected_first_level);
+    if (alternate_buffer) {
+        load_request(prog, log, terminal, retry, alternate_buffer, alternate_size, 1);
+        return;
+    }
+    if (!buffer) { buffer = own; size = sizeof(own); }
+    if (!level) {
+        if (load_request(prog, log, terminal, retry, NULL, 0, 0) >= 0) return;
+        level = 1;
+    }
+    load_request(prog, log, terminal, retry, buffer, size, level);
 }
 
 void *__real_malloc(size_t n);
@@ -173,6 +198,10 @@ int __wrap_bpf_object__load(struct bpf_object *obj) {
         struct bpf_program *second = bpf_object__find_program_by_name(obj, "second");
         CHECK(first && second);
         if (!first || !second) abort();
+        if (load_case == LOAD_LONG_REFUSAL) {
+            program_attempt(first, long_log, -EACCES, 0, NULL, 0);
+            return -EACCES;
+        }
         if (load_case == LOAD_RETRY_FAILURE) {
             program_attempt(first, first_failure, -133, 1, NULL, 0);
             return -133;
@@ -241,7 +270,8 @@ long __wrap_syscall(long number, ...) {
                 size_t bytes = strlen(scripted_log) + 1;
                 if (bytes > expected_log_size) bytes = expected_log_size;
                 memcpy(expected_log_buffer, scripted_log, bytes);
-                attr->log_true_size = (uint32_t)strlen(scripted_log) + 1;
+                attr->log_true_size = scripted_true_size ? scripted_true_size :
+                    (uint32_t)strlen(scripted_log) + 1;
             }
             mock_program_requests++;
             int result = scripted_results[scripted_at++];
@@ -495,13 +525,13 @@ static void open_validation(const uint8_t *elf, size_t size,
     static const uint8_t invalid_utf8[] = {0xC0, 0xAF};
     static const uint8_t nulpath[] = {'a', 0, 'b'};
     const uint8_t garbage[] = "not an ELF";
-    for (unsigned row = 0; row < 12; row++) {
+    for (unsigned row = 0; row < 13; row++) {
         o = options();
         switch (row) {
         case 0: o.abi_version = 2; break;
         case 1: o.struct_size--; break;
         case 2: o.struct_size++; break;
-        case 3: o.flags = 1; break;
+        case 3: o.flags = 2; break;
         case 4: o._reserved = 1; break;
         case 5: o.log_level = 3; break;
         case 6: o.log_capacity = 1048577; break;
@@ -510,6 +540,7 @@ static void open_validation(const uint8_t *elf, size_t size,
         case 9: o.custom_btf.ptr = nulpath; o.custom_btf.len = 3; break;
         case 10: o.custom_btf.len = 4097; break;
         case 11: o.name.len = 1; break;
+        case 12: o.flags = LMB_OBJECT_LOG_KEEP_END | 2; break;
         }
         obj = (struct lmb_object *)(uintptr_t)1;
         CHECK(lmb_object_open_v1(elf, size, &o, &obj) == -EINVAL && !obj);
@@ -772,6 +803,7 @@ static void logging_modes(const uint8_t *elf, size_t size) {
      * only its syscall requests receive scripted results. No BPF syscall
      * executes and the aggregate object load always returns a failure. */
     for (unsigned mode = 0; mode < 3; mode++) {
+        expected_first_level = mode == 2;
         for (enum load_case scenario = LOAD_MIXED; scenario <= LOAD_RECORD_RETRY_SUCCESS; scenario++) {
             struct lmb_object_options_v1 o = options();
             o.log_level = mode; o.log_capacity = 128;
@@ -826,6 +858,90 @@ static void logging_modes(const uint8_t *elf, size_t size) {
         error_is(3, 2, -ENOMEM);
         CHECK(lmb_object_close_v1(&nested) == 0);
     }
+    load_case = LOAD_LEGACY_FAILURE;
+}
+
+/* The last bytes hold the refusal, so an opted-in caller gets those. */
+static void keep_end_case(const uint8_t *elf, size_t size, unsigned mode,
+                          uint64_t capacity, uint64_t window, size_t expected,
+                          uint64_t actual) {
+    struct lmb_object_options_v1 o = options();
+    struct lmb_name_v1 n = name("first");
+    struct lmb_program_info_v1 p = info();
+    uint8_t *log = malloc((size_t)window + 2);
+    size_t full = strlen(long_log);
+    if (!log) abort();
+    o.log_level = mode; o.log_capacity = capacity;
+    o.flags = LMB_OBJECT_LOG_KEEP_END;
+    expected_first_level = mode == 2;
+    load_case = LOAD_LONG_REFUSAL;
+    struct lmb_object *obj = open_object(elf, size, &o);
+    CHECK(lmb_object_load_v1(obj) == -EACCES);
+    error_is(3, 2, -EACCES);
+    memset(log, 0xCC, (size_t)window + 2);
+    p.log.ptr = log + 1; p.log.len = window;
+    CHECK(lmb_object_program_info_v1(obj, &n, &p) == 0);
+    CHECK(p.log_actual == actual && p.log_truncated == (actual > expected));
+    CHECK(p.log.ptr == log + 1 && p.log.len == window);
+    CHECK(!memcmp(log + 1, long_log + full - expected, expected));
+    /* Zeros after the text tell the caller where it stops. */
+    unsigned tail_is_zero = 1;
+    for (size_t i = expected; i < window; i++) if (log[1 + i]) tail_is_zero = 0;
+    CHECK(tail_is_zero);
+    CHECK(log[0] == 0xCC && log[window + 1] == 0xCC);
+    /* The other program was never tried and reports nothing. */
+    n = name("second"); p = info(); p.log.ptr = log + 1; p.log.len = window;
+    CHECK(lmb_object_program_info_v1(obj, &n, &p) == 0);
+    CHECK(p.log_actual == 0 && p.log_truncated == 0);
+    CHECK(lmb_object_close_v1(&obj) == 0);
+    free(log);
+}
+
+static void keep_end(const uint8_t *elf, size_t size) {
+    static const char end[] =
+        "R1 invalid mem access 'scalar'\nprocessed 1000 insns\n";
+    const size_t line = 21, last = strlen("processed 1000 insns\n");
+    const size_t reason = strlen(end);
+    size_t at = 0;
+    for (unsigned i = 0; i < 1000; i++)
+        at += (size_t)sprintf(long_log + at, "%04u: (b7) r0 = %04u\n", i, i);
+    CHECK(at == 1000 * line);
+    strcpy(long_log + at, end);
+    const size_t full = strlen(long_log);
+    for (unsigned mode = 1; mode < 3; mode++) {
+        /* Whole text; the capacity bounds it; the window bounds it. */
+        keep_end_case(elf, size, mode, 1048576, 65536, full, full);
+        keep_end_case(elf, size, mode, full, full, full, full);
+        keep_end_case(elf, size, mode, 128, 65536, reason + 3 * line, full);
+        keep_end_case(elf, size, mode, 1048576, 128, reason + 3 * line, full);
+        /* Exactly on a line start, and one byte short of it. */
+        keep_end_case(elf, size, mode, reason + line, 4096, reason + line, full);
+        keep_end_case(elf, size, mode, reason + line - 1, 4096, reason, full);
+        /* No whole line fits: the last bytes still beat nothing. */
+        keep_end_case(elf, size, mode, last - 1, 4096, last - 1, full);
+        keep_end_case(elf, size, mode, 4096, 1, 1, full);
+        keep_end_case(elf, size, mode, 4096, 0, 0, full);
+        /* The kernel wrote more than the working buffer holds: what is
+         * left starts inside a line, and the count is the kernel's. */
+        scripted_true_size = 3000001;
+        keep_end_case(elf, size, mode, 1048576, 65536, full - line, 3000000);
+        scripted_true_size = 0;
+    }
+    keep_end_case(elf, size, 1, 0, 64, 0, 0);
+    /* A program that loads leaves no log at level 1. */
+    struct lmb_object_options_v1 o = options();
+    o.log_level = 1; o.log_capacity = 128; o.flags = LMB_OBJECT_LOG_KEEP_END;
+    expected_first_level = 0;
+    struct lmb_object *obj = open_object(elf, size, &o);
+    load_case = LOAD_MIXED;
+    CHECK(lmb_object_load_v1(obj) == -133);
+    struct lmb_name_v1 n = name("first");
+    struct lmb_program_info_v1 p = info();
+    CHECK(lmb_object_program_info_v1(obj, &n, &p) == 0 && p.log_actual == 0);
+    n = name("second"); p = info();
+    CHECK(lmb_object_program_info_v1(obj, &n, &p) == 0);
+    CHECK(p.log_actual == strlen(second_failure) && p.log_truncated == 1);
+    CHECK(lmb_object_close_v1(&obj) == 0);
     load_case = LOAD_LEGACY_FAILURE;
 }
 
@@ -932,6 +1048,7 @@ int main(int argc, char **argv) {
         CHECK(mock_memcg_probes == 1 && !allow_memcg_probe);
     }
     logging_modes(elf, size);
+    keep_end(elf, size);
     copied_and_allocation_failures(elf, size, argv[1]);
     diagnostics_independent();
     {
@@ -978,7 +1095,7 @@ int main(int argc, char **argv) {
         lmb_object_unref_v1(view);
     }
     CHECK(fds() == baseline);
-    CHECK(load_calls == 34 && bpf_calls == 0 && mock_program_requests == 57);
+    CHECK(load_calls == 56 && bpf_calls == 0 && mock_program_requests == 108);
     free(elf); free(nomap); free(tracing);
     printf("generic object: %u checks, %u failures; host BPF calls=%u; intercepted program requests=%u, feature probes=%u\n",
            checks, failures, bpf_calls, mock_program_requests, mock_memcg_probes);
