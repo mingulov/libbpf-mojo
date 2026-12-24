@@ -34,6 +34,8 @@ STRIPPED = os.path.join(BUILD, "uprobe_target_stripped")
 DRIVER = os.path.join(liveutil.EXAMPLES, "attach_driver")
 EXAMPLE = os.path.join(liveutil.EXAMPLES, "xdp_main")
 EXAMPLE_OBJECT = os.path.join(liveutil.EXAMPLES, "xdp_count.bpf.o")
+# The same program in Mojo, compiled by MojoBPF.
+MOJO_OBJECT = os.path.join(liveutil.ROOT, "tests/fixtures/mojobpf/count.elf")
 
 AUTO, GENERIC, NATIVE = 0, 1, 2
 # IFLA_XDP_ATTACHED: how the kernel says it runs the program.
@@ -291,7 +293,15 @@ def test_xdp_outlives_object_and_owner_exit():
 
 
 def test_example():
-    command = [EXAMPLE, liveutil.NATIVE_LIB, EXAMPLE_OBJECT, "lmb0"]
+    run_example(EXAMPLE_OBJECT)
+
+
+def test_example_with_an_object_from_mojobpf():
+    run_example(MOJO_OBJECT)
+
+
+def run_example(path):
+    command = [EXAMPLE, liveutil.NATIVE_LIB, path, "lmb0"]
     proc = subprocess.Popen(command + ["3"], stdout=subprocess.PIPE, text=True)
     try:
         lines = [proc.stdout.readline().strip() for _ in range(3)]
@@ -464,7 +474,8 @@ def test_uprobe_outlives_object_and_owner_exit():
 
 def main():
     liveutil.require_privilege()
-    for path in (OBJECT, TARGET, STRIPPED, DRIVER, EXAMPLE, EXAMPLE_OBJECT, liveutil.NATIVE_LIB):
+    for path in (OBJECT, TARGET, STRIPPED, DRIVER, EXAMPLE, EXAMPLE_OBJECT, MOJO_OBJECT,
+                 liveutil.NATIVE_LIB):
         need_file(path)
     before = owned_ids()
     outside = os.stat("/proc/self/ns/net").st_ino
