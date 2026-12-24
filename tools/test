@@ -11,7 +11,7 @@
 # source-export also accepts --host-only. LMB_LIBBPF_SOURCE_ARCHIVE
 # optionally supplies its hash-checked local libbpf source archive.
 #
-# Implemented suites: native, mojo, live-tracepoint, cleanup, package,
+# Implemented suites: native, mojo, live-tracepoint, live-attach, cleanup, package,
 # package-consumer, source-export, runner, selftest, provenance, docs,
 # live-probes, library-override.
 # library-override runs as an ordinary user and calls sudo only for setcap.
@@ -378,6 +378,9 @@ case "$suite" in
         ;;
     live-tracepoint)
         run_live test_tracepoint.py
+        ;;
+    live-attach)
+        run_live test_attach.py
         ;;
     live-probes)
         (cd "$ROOT" && python3 tests/live/test_probes.py)

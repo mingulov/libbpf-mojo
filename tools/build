@@ -208,6 +208,15 @@ main() {
             pixi run --frozen mojo build -I src --target-cpu x86-64-v2 \
                 -o "$BUILD_DIR/examples/probe_lifecycle_mojo" tests/live/probe_lifecycle.mojo || return 1
             patchelf --set-rpath '$ORIGIN/../lib' "$BUILD_DIR/examples/probe_lifecycle_mojo" || return 1
+            for pair in "xdp_main examples/xdp/main.mojo" \
+                "attach_driver tests/live/attach_driver.mojo"; do
+                output="$BUILD_DIR/examples/${pair%% *}"
+                log pixi run --frozen mojo build -I src --target-cpu x86-64-v2 \
+                    -o "$output" "${pair#* }"
+                pixi run --frozen mojo build -I src --target-cpu x86-64-v2 \
+                    -o "$output" "${pair#* }" || return 1
+                patchelf --set-rpath '$ORIGIN/../lib' "$output" || return 1
+            done
             log python3 tests/package/test_development_loader.py
             LMB_BUILD_DIR="$BUILD_DIR" python3 \
                 tests/package/test_development_loader.py || return 1

@@ -6,8 +6,9 @@
 # package and privileged use the disposable runner's kernel. They admit only
 # branches of this repository, test the exact head commit and refuse forks
 # before any checkout. privileged runs the live C tests, the synthetic
-# tracepoint and cleanup fixtures and the library override check; its raw
-# output stays on the runner except for the uploaded receipts.
+# tracepoint and cleanup fixtures, XDP and user probe attachment in a network
+# namespace of its own, and the library override check. It uploads only status
+# receipts; when a live suite fails, the job log shows the end of its output.
 #
 # The jobs start together. The last one, ci, is the only required check: it
 # always runs and passes only when every other job succeeded, so a skipped,
@@ -297,7 +298,18 @@ jobs:
         run: ./tools/test library-override || exit 1
       - name: Required live-suite results
         id: live
-        run: sudo -n python3 ./tools/qualification-results "$RUNNER_TEMP/qualification" live-tracepoint cleanup
+        # The uploaded receipts carry no output, so a failure is explained here.
+        run: |
+          if sudo -n python3 ./tools/qualification-results "$RUNNER_TEMP/qualification" live-tracepoint live-attach cleanup; then
+            exit 0
+          fi
+          for lane in live-tracepoint live-attach cleanup; do
+            if ! grep -qs '"status": "PASS"' "$RUNNER_TEMP/qualification/$lane.log"; then
+              echo "== $lane did not pass; the end of its output:"
+              sudo -n tail -n 60 "$RUNNER_TEMP/qualification/raw/$lane.log" || true
+            fi
+          done
+          exit 1
       - name: Verify tested source and live results
         env:
           EXPECTED: ${{ steps.source.outputs.sha }}
@@ -311,7 +323,7 @@ jobs:
           if report["source"] != {"commit": expected, "dirty": False} or report["build"].get("git") != expected:
               raise SystemExit("live receipt and build must match the clean checkout")
           lanes = report["lanes"]
-          required = ["live-tracepoint", "cleanup"]
+          required = ["live-tracepoint", "live-attach", "cleanup"]
           if report["required"] != required or [lane["suite"] for lane in lanes] != required:
               raise SystemExit("live suite selection changed")
           if report["status"] != "PASS" or any(
@@ -329,6 +341,7 @@ jobs:
           path: |
             ${{ runner.temp }}/qualification/results.json
             ${{ runner.temp }}/qualification/live-tracepoint.log
+            ${{ runner.temp }}/qualification/live-attach.log
             ${{ runner.temp }}/qualification/cleanup.log
           if-no-files-found: error
 
