@@ -344,8 +344,10 @@ signed code is always preserved.
 
 An inspection call with an invalid output header fails without replacing
 the stored record; inspection failures have no operation discriminant of
-their own. The initial record before any failure is all zeros (operation
-`NONE`, domain `NONE`, code 0, empty message). `msg_len` is at most 1023;
+their own. The initial record before any failure has a valid header and
+names no error (operation `NONE`, domain `NONE`, code 0, empty message), so
+the same struct serves the next call. Before 0.4.0 its header was zero too,
+and the next call refused it. `msg_len` is at most 1023;
 `message[msg_len]` is always NUL, and longer messages are byte-truncated
 to fit.
 

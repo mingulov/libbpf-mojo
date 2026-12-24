@@ -14,6 +14,8 @@ commit history has the rest.
   from the source tree. The library and both ABIs are unchanged.
 - The packaged tracepoint runner accepts `LMB_TRIGGER_WAIT_S` for the time
   it waits for the trigger's ledger. The default stays 30 seconds.
+- `lmb_last_error` returns a valid header when no error was recorded, so the
+  same struct works for the next call.
 
 ## 0.3.0 source-only prerelease
 

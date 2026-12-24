@@ -7,7 +7,12 @@
 
 #include "internal.h"
 
-static _Thread_local struct lmb_error_v1 tls_err;
+/* Starts as a valid record of no error, so that an inspector can use the
+ * same struct for its next call. */
+static _Thread_local struct lmb_error_v1 tls_err = {
+    .abi_version = LMB_ABI_VERSION,
+    .struct_size = sizeof(struct lmb_error_v1),
+};
 
 void lmb_record(uint32_t op, uint32_t domain, int32_t code,
                 const char *msg) {
