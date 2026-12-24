@@ -13,13 +13,18 @@ import tarfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = "examples/inspect/demo.elf"
-FIXTURE_SHA256 = "587cc60491a13d714aa626689c038e3a4dbe7ce82209be4deb49992be85936d9"
+# The only files that are not text: eBPF objects, each with its source beside it.
+OBJECTS = {
+    "examples/inspect/demo.elf":
+        "587cc60491a13d714aa626689c038e3a4dbe7ce82209be4deb49992be85936d9",
+    "tests/fixtures/mojobpf/count.elf":
+        "98d2b18822bcc62a0caa68fb376cf1672f079e6ac933474348a15130849dbb84",
+}
 REQUIRED = {
     "LICENSE", "LICENSES/LLVM-exception.txt", "README.md", "RELEASING.md",
     "docs/build.md", "pixi.toml", "pixi.lock", "toolchain.lock.json",
     "tools/build", "tools/inspect", "examples/replay.mojo",
-    "examples/inspect/demo.bpf.c", FIXTURE, "examples/inspect/main.mojo",
+    "examples/inspect/demo.bpf.c", "examples/inspect/main.mojo", *OBJECTS,
     "src/libbpf_mojo/__init__.mojo", "native/CMakeLists.txt",
 }
 ARTIFACT = re.compile(r"\.(?:a|o|so|dll|dylib|exe|whl|zip|gz|bz2|xz|zst|deb|rpm|mojopkg|pyc)(?:\.|$)", re.I)
@@ -70,9 +75,9 @@ def inspect_tar(data, prefix, head, entries):
             algo = hashlib.sha1 if len(oid) == 40 else hashlib.sha256
             if (member.mode, algo(blob).hexdigest()) != (mode, oid):
                 raise ValueError(f"archive closure: mode/content differs from Git tree: {rel}")
-            if rel == FIXTURE:
-                if hashlib.sha256(body).hexdigest() != FIXTURE_SHA256:
-                    raise ValueError("owned passive ELF fixture does not match its provenance")
+            if rel in OBJECTS:
+                if hashlib.sha256(body).hexdigest() != OBJECTS[rel]:
+                    raise ValueError(f"{rel} does not match its checksum")
             else:
                 try:
                     body.decode("utf-8")

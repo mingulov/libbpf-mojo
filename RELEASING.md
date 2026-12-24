@@ -36,9 +36,9 @@ procedure or from successful runtime-rehearsal CI.
    The tool verifies that the archive contains exactly the tracked files,
    bytes and executable modes of the selected commit. It refuses dirty
    checkouts, missing release inputs, unrecognized binary content and output
-   directories that already exist. The owned 744-byte passive ELF fixture
-   is the only allowed binary input; its adjacent source and exact digest
-   document its provenance.
+   directories that already exist. Only two binary files are allowed, each
+   with its checksum in the tool and its source beside it:
+   `examples/inspect/demo.elf` and `tests/fixtures/mojobpf/count.elf`.
 3. Extract the named archive in an unrelated directory. Follow the
    [Git-free source instructions](docs/build.md#standalone-source-archives);
    verify replay and real inspection separately. Record the Git commit,
