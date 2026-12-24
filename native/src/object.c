@@ -411,6 +411,50 @@ int32_t lmb_object_map_info_v1(struct lmb_object *obj,
     return 0;
 }
 
+/* Storage checks shared by both name calls. A refused call reports length 0. */
+static int32_t check_name_output(struct lmb_object *obj, uint32_t op,
+    struct lmb_out_span_v1 out, uint64_t *needed) {
+    if (!needed || !lmb_generic_check_span(needed, sizeof(*needed)))
+        return fail(op, 4, -EINVAL, "invalid name length output");
+    *needed = 0;
+    if (!lmb_generic_check_span(out.ptr, out.len))
+        return fail(op, 4, -EINVAL, "invalid name storage");
+    if (lmb_generic_ranges_overlap(needed, sizeof(*needed), out.ptr, out.len))
+        return fail(op, 4, -EINVAL, "name length output aliases storage");
+    if (!obj) return fail(op, 4, -EINVAL, "null object");
+    return 0;
+}
+
+static int32_t copy_name(uint32_t op, const char *name,
+    struct lmb_out_span_v1 out, uint64_t *needed) {
+    if (!name) return fail(op, 4, -ENOENT, "no entry at this index");
+    size_t len = strlen(name);
+    *needed = len;
+    if (len > out.len) return fail(op, 4, -ENOSPC, "name does not fit the storage");
+    if (len) memcpy(out.ptr, name, len);
+    lmb_generic_clear();
+    return 0;
+}
+
+int32_t lmb_object_program_name_v1(struct lmb_object *obj, uint32_t index,
+    struct lmb_out_span_v1 out, uint64_t *needed) {
+    const uint32_t op = LMB_GENERIC_OP_PROGRAM_NAME;
+    int32_t code = check_name_output(obj, op, out, needed);
+    if (code) return code;
+    return copy_name(op, index < obj->program_count ?
+        bpf_program__name(obj->programs[index].program) : NULL, out, needed);
+}
+
+int32_t lmb_object_map_name_v1(struct lmb_object *obj, uint32_t index,
+    struct lmb_out_span_v1 out, uint64_t *needed) {
+    const uint32_t op = LMB_GENERIC_OP_MAP_NAME;
+    int32_t code = check_name_output(obj, op, out, needed);
+    if (code) return code;
+    struct bpf_map *map = bpf_object__next_map(obj->obj, NULL);
+    while (map && index--) map = bpf_object__next_map(obj->obj, map);
+    return copy_name(op, map ? bpf_map__name(map) : NULL, out, needed);
+}
+
 int32_t lmb_object_ref_v1(struct lmb_object *obj) {
     unsigned old;
     if (!obj) return fail(15, 4, -EINVAL, "null view owner");

@@ -61,6 +61,14 @@ enum {
     LMB_MAP_UPDATE_LOCK = 4
 };
 
+/* How an XDP program is attached. AUTO lets the kernel choose: the driver
+ * when it supports XDP, the generic path otherwise. */
+enum {
+    LMB_XDP_MODE_AUTO = 0,
+    LMB_XDP_MODE_GENERIC = 1,
+    LMB_XDP_MODE_NATIVE = 2
+};
+
 enum lmb_generic_op_v1 {
     LMB_GENERIC_OP_NONE = 0,
     LMB_GENERIC_OP_OBJECT_OPEN = 1,
@@ -82,7 +90,9 @@ enum lmb_generic_op_v1 {
     LMB_GENERIC_OP_VIEW_CHECK = 17,
     LMB_GENERIC_OP_MAP_DELETE = 18,
     LMB_GENERIC_OP_MAP_NEXT_KEY = 19,
-    LMB_GENERIC_OP_BUFFER_STATS = 20
+    LMB_GENERIC_OP_BUFFER_STATS = 20,
+    LMB_GENERIC_OP_PROGRAM_NAME = 21,
+    LMB_GENERIC_OP_MAP_NAME = 22
 };
 
 enum lmb_generic_domain_v1 {
@@ -213,6 +223,25 @@ struct lmb_buffer_stats_v1 {
     uint64_t dropped;
 };
 
+struct lmb_xdp_options_v1 {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    struct lmb_span_v1 program;
+    uint32_t ifindex; /* nonzero */
+    uint32_t mode;    /* LMB_XDP_MODE_* */
+};
+
+struct lmb_uprobe_options_v1 {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    struct lmb_span_v1 program;
+    struct lmb_span_v1 binary;   /* path, raw bytes */
+    struct lmb_span_v1 function; /* may be empty when offset is set */
+    uint64_t offset;             /* added to the function; 0 for its return */
+    int32_t pid;                 /* -1 all, 0 self, else that process */
+    uint32_t retprobe;           /* 0 or 1 */
+};
+
 struct lmb_object;
 struct lmb_link;
 struct lmb_buffer;
@@ -256,7 +285,20 @@ int32_t lmb_program_test_run_v1(
 int32_t lmb_object_attach_v1(struct lmb_object *object,
                              const struct lmb_attach_options_v1 *opts,
                              struct lmb_link **out);
+int32_t lmb_object_attach_xdp_v1(struct lmb_object *object,
+                                 const struct lmb_xdp_options_v1 *opts,
+                                 struct lmb_link **out);
+int32_t lmb_object_attach_uprobe_v1(struct lmb_object *object,
+                                    const struct lmb_uprobe_options_v1 *opts,
+                                    struct lmb_link **out);
 int32_t lmb_link_close_v1(struct lmb_link **link);
+/* Copy the name at index into out, without a terminator. -ENOENT past the
+ * end; -ENOSPC with *needed set to the length when out is too short. */
+int32_t lmb_object_program_name_v1(struct lmb_object *object, uint32_t index,
+                                   struct lmb_out_span_v1 out,
+                                   uint64_t *needed);
+int32_t lmb_object_map_name_v1(struct lmb_object *object, uint32_t index,
+                               struct lmb_out_span_v1 out, uint64_t *needed);
 int32_t lmb_buffer_open_v1(struct lmb_object *object,
                            const struct lmb_buffer_options_v1 *opts,
                            struct lmb_buffer **out);
@@ -425,5 +467,29 @@ _Static_assert(offsetof(struct lmb_buffer_stats_v1, dropped) == 40,
                "bstats.dropped");
 _Static_assert(sizeof(struct lmb_buffer_stats_v1) == 48, "bstats.size");
 _Static_assert(_Alignof(struct lmb_buffer_stats_v1) == 8, "bstats.align");
+
+_Static_assert(offsetof(struct lmb_xdp_options_v1, program) == 8,
+               "xopts.program");
+_Static_assert(offsetof(struct lmb_xdp_options_v1, ifindex) == 24,
+               "xopts.ifindex");
+_Static_assert(offsetof(struct lmb_xdp_options_v1, mode) == 28,
+               "xopts.mode");
+_Static_assert(sizeof(struct lmb_xdp_options_v1) == 32, "xopts.size");
+_Static_assert(_Alignof(struct lmb_xdp_options_v1) == 8, "xopts.align");
+
+_Static_assert(offsetof(struct lmb_uprobe_options_v1, program) == 8,
+               "uopts.program");
+_Static_assert(offsetof(struct lmb_uprobe_options_v1, binary) == 24,
+               "uopts.binary");
+_Static_assert(offsetof(struct lmb_uprobe_options_v1, function) == 40,
+               "uopts.function");
+_Static_assert(offsetof(struct lmb_uprobe_options_v1, offset) == 56,
+               "uopts.offset");
+_Static_assert(offsetof(struct lmb_uprobe_options_v1, pid) == 64,
+               "uopts.pid");
+_Static_assert(offsetof(struct lmb_uprobe_options_v1, retprobe) == 68,
+               "uopts.retprobe");
+_Static_assert(sizeof(struct lmb_uprobe_options_v1) == 72, "uopts.size");
+_Static_assert(_Alignof(struct lmb_uprobe_options_v1) == 8, "uopts.align");
 
 #endif /* LIBBPF_MOJO_GENERIC_H */

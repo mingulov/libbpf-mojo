@@ -396,7 +396,8 @@ foreach(events_test generic_attach generic_ring ring_conformance)
     ${LIBBPF_ROOT}/include ${LMB_ROOT}/tests/support ${LMB_ROOT}/tests/fixtures/bpf)
   target_link_libraries(test_${events_test} PRIVATE lmb_static)
   foreach(seam bpf_object__load bpf_object__close bpf_program__fd bpf_map__fd
-      bpf_program__attach_tracepoint bpf_program__attach_kprobe bpf_link__destroy ring_buffer__epoll_fd ring_buffer__new
+      bpf_program__attach_tracepoint bpf_program__attach_kprobe bpf_program__attach_uprobe_opts bpf_link_create
+      bpf_link__destroy ring_buffer__epoll_fd ring_buffer__new
       ring_buffer__consume_n ring_buffer__free malloc calloc realloc mmap mmap64 munmap epoll_create1
       epoll_ctl epoll_wait close syscall)
     target_link_options(test_${events_test} PRIVATE "LINKER:--wrap=${seam}")
@@ -547,7 +548,8 @@ file(READ ${LMB_ROOT}/tests/support/lmb_events_testfake.map events_base_map)
 foreach(variant testfake no_events no_attach no_link_close no_buffer_open no_buffer_poll no_buffer_close no_buffer_stats)
   set(events_map "${events_base_map}")
   if(variant STREQUAL no_events)
-    foreach(symbol lmb_object_attach_v1 lmb_link_close_v1 lmb_buffer_open_v1 lmb_buffer_poll_v1 lmb_buffer_close_v1 lmb_buffer_stats_v1)
+    foreach(symbol lmb_object_attach_v1 lmb_object_attach_xdp_v1 lmb_object_attach_uprobe_v1
+        lmb_object_program_name_v1 lmb_object_map_name_v1 lmb_link_close_v1 lmb_buffer_open_v1 lmb_buffer_poll_v1 lmb_buffer_close_v1 lmb_buffer_stats_v1)
       string(REPLACE "${symbol};" "" events_map "${events_map}")
     endforeach()
   elseif(NOT variant STREQUAL testfake)
@@ -574,7 +576,8 @@ foreach(variant testfake no_events no_attach no_link_close no_buffer_open no_buf
     "LINKER:--version-script,${events_map_path}" "LINKER:-Bsymbolic-functions"
     "LINKER:--wrap=bpf_prog_load")
   foreach(seam bpf_object__load bpf_object__close bpf_program__fd bpf_map__fd
-      bpf_program__attach_tracepoint bpf_program__attach_kprobe bpf_link__destroy ring_buffer__epoll_fd ring_buffer__new
+      bpf_program__attach_tracepoint bpf_program__attach_kprobe bpf_program__attach_uprobe_opts bpf_link_create
+      bpf_link__destroy ring_buffer__epoll_fd ring_buffer__new
       ring_buffer__consume_n ring_buffer__free malloc calloc realloc mmap mmap64 munmap
       epoll_create1 epoll_ctl epoll_wait close syscall)
     target_link_options(lmb_events_${variant} PRIVATE "LINKER:--wrap=${seam}")
@@ -676,3 +679,38 @@ foreach(test_name probe_gate native_host_probe_gate)
     $<TARGET_FILE:test_probe_gate_mock> ${CMAKE_BINARY_DIR}/fixtures/probe_lifecycle.bpf.o
     $<TARGET_FILE:lmb_host_guard>)
 endforeach()
+
+# XDP and user probe attachment. The same object and target process serve the
+# host tests, where native attachment is replaced, and the live suite.
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/fixtures
+  COMMAND ${CLANG_EXE} --target=bpf -D__TARGET_ARCH_x86 -O2 -g -Wall
+    -I${LIBBPF_ROOT}/include -I/usr/include/${CMAKE_SYSTEM_PROCESSOR}-linux-gnu
+    -c ${LMB_ROOT}/tests/fixtures/bpf/attach_targets.bpf.c
+    -o ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o
+  DEPENDS ${LMB_ROOT}/tests/fixtures/bpf/attach_targets.bpf.c VERBATIM)
+add_custom_target(attach_targets_fixture ALL
+  DEPENDS ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o)
+add_dependencies(attach_targets_fixture libbpf_external)
+foreach(variant uprobe_target uprobe_target_stripped)
+  add_executable(${variant} ${LMB_ROOT}/tests/live/uprobe_target.c)
+  if(LMB_SANITIZE)
+    target_compile_options(${variant} PRIVATE -fno-sanitize=all)
+    target_link_options(${variant} PRIVATE -fno-sanitize=all)
+  endif()
+endforeach()
+target_link_options(uprobe_target_stripped PRIVATE -s)
+add_executable(test_attach_targets ${LMB_ROOT}/tests/native/attach_targets.c
+  ${LMB_ROOT}/tests/support/generic_host_guard.c)
+target_include_directories(test_attach_targets PRIVATE include src
+  ${LIBBPF_ROOT}/include ${LMB_ROOT}/tests/native)
+target_link_libraries(test_attach_targets PRIVATE lmb_static)
+foreach(seam bpf_object__load bpf_program__fd bpf_link_create
+    bpf_program__attach_uprobe_opts bpf_link__destroy syscall)
+  target_link_options(test_attach_targets PRIVATE "LINKER:--wrap=${seam}")
+endforeach()
+add_dependencies(test_attach_targets attach_targets_fixture)
+set(attach_targets_args ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o
+  $<TARGET_FILE:uprobe_target> $<TARGET_FILE:uprobe_target_stripped>)
+add_test(NAME attach_targets COMMAND test_attach_targets ${attach_targets_args})
+lmb_guarded_host_test(attach_targets test_attach_targets ${attach_targets_args})
