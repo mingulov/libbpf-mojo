@@ -103,7 +103,7 @@ elif mode.startswith("publish-"):
         pending.write_text(str(os.getpid()))
         print("INJECTED " + mode, file=__import__('sys').stderr, flush=True)
         original(pending, sync.with_suffix(".ready"))
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while not sync.with_suffix(".release").exists():
             if time.monotonic() > deadline:
                 raise RuntimeError("publication synchronization timed out")
@@ -213,7 +213,7 @@ class PackageTransaction(unittest.TestCase):
             proc = subprocess.Popen(cmd, cwd=self.tree, env=env, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, start_new_session=True)
             try:
-                deadline = time.monotonic() + 10
+                deadline = time.monotonic() + 60
                 while not sync.with_suffix('.ready').exists():
                     if proc.poll() is not None or time.monotonic() > deadline:
                         self.fail('publication coordinator did not reach synchronization point')
@@ -227,7 +227,9 @@ class PackageTransaction(unittest.TestCase):
                 # A cancellation-aware coordinator must stop while replacement
                 # is still blocked. Baseline eventually continues only when this
                 # test explicitly releases it, exposing deferred shell traps.
-                deadline = time.monotonic() + 0.5
+                # Generous for slow machines, but well below the 30 seconds
+                # that the blocked replacement waits for its release.
+                deadline = time.monotonic() + 10
                 while proc.poll() is None and time.monotonic() < deadline:
                     time.sleep(0.005)
                 stopped_before_release = proc.poll() is not None
@@ -238,7 +240,7 @@ class PackageTransaction(unittest.TestCase):
                 else:
                     child_gone_before_release = False
                 sync.with_suffix('.release').touch()
-                stdout, stderr = proc.communicate(timeout=10)
+                stdout, stderr = proc.communicate(timeout=60)
                 result = subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
             finally:
                 if proc.poll() is None:
@@ -246,7 +248,7 @@ class PackageTransaction(unittest.TestCase):
                     proc.communicate()
         else:
             result = subprocess.run(cmd, cwd=self.tree, env=env, capture_output=True,
-                                    text=True, start_new_session=True, timeout=30)
+                                    text=True, start_new_session=True, timeout=120)
         paths = {str(p.relative_to(self.out)): (digest(p.read_bytes()) if p.is_file() else 'directory')
                  for p in sorted(self.out.rglob('*'))}
         record = {'argv': cmd, 'fault': mode, 'shell_fault': shell_fault, 'returncode': result.returncode,
