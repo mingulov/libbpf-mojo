@@ -49,9 +49,11 @@ int lmb_object_need_loaded(const struct lmb_object *obj, uint32_t op);
 /* Private generic children; no layout crosses the public boundary. */
 struct bpf_link;
 struct ring_buffer;
+/* An XDP link has no libbpf object: link is NULL and fd owns it. */
 struct lmb_link {
     struct lmb_object *parent;
     struct bpf_link *link;
+    int fd;
 };
 struct lmb_buffer {
     struct lmb_object *parent;

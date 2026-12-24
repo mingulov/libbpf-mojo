@@ -82,7 +82,18 @@ int32_t lmb_program_test_run_v1(
 int32_t lmb_object_attach_v1(struct lmb_object *object,
                              const struct lmb_attach_options_v1 *opts,
                              struct lmb_link **out);
+int32_t lmb_object_attach_xdp_v1(struct lmb_object *object,
+                                 const struct lmb_xdp_options_v1 *opts,
+                                 struct lmb_link **out);
+int32_t lmb_object_attach_uprobe_v1(struct lmb_object *object,
+                                    const struct lmb_uprobe_options_v1 *opts,
+                                    struct lmb_link **out);
 int32_t lmb_link_close_v1(struct lmb_link **link);
+int32_t lmb_object_program_name_v1(struct lmb_object *object, uint32_t index,
+                                   struct lmb_out_span_v1 out,
+                                   uint64_t *needed);
+int32_t lmb_object_map_name_v1(struct lmb_object *object, uint32_t index,
+                               struct lmb_out_span_v1 out, uint64_t *needed);
 int32_t lmb_buffer_open_v1(struct lmb_object *object,
                            const struct lmb_buffer_options_v1 *opts,
                            struct lmb_buffer **out);
@@ -183,6 +194,8 @@ SAME(LMB_GENERIC_OP_VIEW_CHECK, 17);
 SAME(LMB_GENERIC_OP_MAP_DELETE, 18);
 SAME(LMB_GENERIC_OP_MAP_NEXT_KEY, 19);
 SAME(LMB_GENERIC_OP_BUFFER_STATS, 20);
+SAME(LMB_GENERIC_OP_PROGRAM_NAME, 21);
+SAME(LMB_GENERIC_OP_MAP_NAME, 22);
 
 SAME(LMB_GENERIC_DOMAIN_NONE, 0);
 SAME(LMB_GENERIC_DOMAIN_POSIX, 1);
@@ -193,6 +206,10 @@ SAME(LMB_GENERIC_DOMAIN_BRIDGE, 4);
 SAME(LMB_ATTACH_FAMILY_TRACEPOINT, 1);
 SAME(LMB_ATTACH_FAMILY_KPROBE, 3);
 SAME(LMB_ATTACH_FAMILY_KRETPROBE, 4);
+
+SAME(LMB_XDP_MODE_AUTO, 0);
+SAME(LMB_XDP_MODE_GENERIC, 1);
+SAME(LMB_XDP_MODE_NATIVE, 2);
 
 typedef void (*entry_fn)(void);
 
@@ -223,7 +240,11 @@ int main(void) {
         (entry_fn)lmb_object_map_next_key_v1,
         (entry_fn)lmb_program_test_run_v1,
         (entry_fn)lmb_object_attach_v1,
+        (entry_fn)lmb_object_attach_xdp_v1,
+        (entry_fn)lmb_object_attach_uprobe_v1,
         (entry_fn)lmb_link_close_v1,
+        (entry_fn)lmb_object_program_name_v1,
+        (entry_fn)lmb_object_map_name_v1,
         (entry_fn)lmb_buffer_open_v1,
         (entry_fn)lmb_buffer_poll_v1,
         (entry_fn)lmb_buffer_close_v1,
