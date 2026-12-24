@@ -53,12 +53,17 @@ from libbpf_mojo import (
     GENERIC_OP_VIEW_GEN,
     GENERIC_OP_VIEW_CHECK,
     GENERIC_OP_BUFFER_STATS,
+    GENERIC_OP_PROGRAM_NAME,
+    GENERIC_OP_MAP_NAME,
     GENERIC_DOMAIN_NONE,
     GENERIC_DOMAIN_POSIX,
     GENERIC_DOMAIN_LIBBPF,
     GENERIC_DOMAIN_KERNEL,
     GENERIC_DOMAIN_BRIDGE,
     ATTACH_FAMILY_TRACEPOINT,
+    XDP_MODE_AUTO,
+    XDP_MODE_GENERIC,
+    XDP_MODE_NATIVE,
     AUTOLOAD_UNCHANGED,
     AUTOLOAD_ENABLE,
     AUTOLOAD_DISABLE,
@@ -122,6 +127,11 @@ def test_public_constant_values() raises:
     assert_equal(GENERIC_OP_VIEW_GEN, UInt32(16))
     assert_equal(GENERIC_OP_VIEW_CHECK, UInt32(17))
     assert_equal(GENERIC_OP_BUFFER_STATS, UInt32(20))
+    assert_equal(GENERIC_OP_PROGRAM_NAME, UInt32(21))
+    assert_equal(GENERIC_OP_MAP_NAME, UInt32(22))
+    assert_equal(XDP_MODE_AUTO, UInt32(0))
+    assert_equal(XDP_MODE_GENERIC, UInt32(1))
+    assert_equal(XDP_MODE_NATIVE, UInt32(2))
     assert_equal(GENERIC_DOMAIN_NONE, UInt32(0))
     assert_equal(GENERIC_DOMAIN_POSIX, UInt32(1))
     assert_equal(GENERIC_DOMAIN_LIBBPF, UInt32(2))
