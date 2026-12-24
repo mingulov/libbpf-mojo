@@ -157,7 +157,7 @@ class ReleaseScope(unittest.TestCase):
         text = jobs()["privileged"]
         live = step(text, "Required live-suite results")
         self.assertIn('sudo -n python3 ./tools/qualification-results '
-                      '"$RUNNER_TEMP/qualification" live-tracepoint cleanup', live)
+                      '"$RUNNER_TEMP/qualification" live-tracepoint live-attach cleanup', live)
         checked = step(text, "Verify tested source and live results")
         self.assertIn("EXPECTED: ${{ steps.source.outputs.sha }}", checked)
         upload = step(text, "Upload native status receipts")
@@ -165,11 +165,11 @@ class ReleaseScope(unittest.TestCase):
                       "steps.live.outcome == 'failure')", upload)
         self.assertEqual(re.findall(r"^            (.+)$", upload, re.M),
                          ["${{ runner.temp }}/qualification/" + name for name in
-                          ("results.json", "live-tracepoint.log", "cleanup.log")])
+                          ("results.json", "live-tracepoint.log", "live-attach.log", "cleanup.log")])
         self.assertIn("if-no-files-found: error", upload)
         lane = dict(native_exit=0, status="PASS", timed_out=False, timeout_seconds=1800,
                     cleanup=None, leaked_processes=False, raw_log_sha256="a" * 64)
-        suites = ["live-tracepoint", "cleanup"]
+        suites = ["live-tracepoint", "live-attach", "cleanup"]
         sha = "b" * 40
         doc = dict(schema="qualification-results/2", status="PASS", kernel="fixture",
                    required=suites, command=dict(tool="tools/qualification-results", suites=suites),
@@ -194,6 +194,30 @@ class ReleaseScope(unittest.TestCase):
                     env=dict(os.environ, EXPECTED=sha, RUNNER_TEMP=work),
                 )
                 self.assertEqual(result.returncode == 0, not edit, result.stderr)
+
+    def test_failed_live_lane_shows_the_end_of_its_output(self):
+        live = step(jobs()["privileged"], "Required live-suite results")
+        script = textwrap.dedent(live.split("run: |\n", 1)[1])
+        lanes = ("live-tracepoint", "live-attach", "cleanup")
+        for failing in ((), ("live-attach",), ("live-attach", "cleanup"), None):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as work:
+                # Stands for sudo: writes what the collector would, or nothing.
+                fake = Path(work) / "sudo"
+                fake.write_text("#!/bin/sh\n[ \"$2\" = python3 ] || { shift; exec \"$@\"; }\n"
+                                + "exit 1\n" * (failing is None) + "mkdir -p \"$4/raw\"\n"
+                                + "".join(f"seq -f '{lane} line %g.' 100 > \"$4/raw/{lane}.log\"\n"
+                                          f"echo '{{\"status\": \"{'SKIP' if lane in (failing or ()) else 'PASS'}\"}}'"
+                                          f" > \"$4/{lane}.log\"\n" for lane in lanes)
+                                + f"exit {int(bool(failing))}\n")
+                fake.chmod(0o755)
+                done = subprocess.run(
+                    ["bash", "-e", "-c", script], capture_output=True, text=True, cwd=work,
+                    env=dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", RUNNER_TEMP=work))
+                self.assertEqual(done.returncode == 0, failing == (), done.stderr)
+                for lane in lanes:
+                    shown = [line for line in done.stdout.splitlines() if line.startswith(lane + " line")]
+                    self.assertEqual(shown, [f"{lane} line {n}." for n in range(41, 101)]
+                                     if lane in (failing or ()) else [])
 
     def test_no_ordinary_workflow_can_publish_or_run_on_a_source_tag(self):
         for workflow in sorted(WORKFLOWS.glob("*.y*ml")):

@@ -52,6 +52,11 @@ ARTIFACTS = [
     "examples/probe_lifecycle_mojo",
     "live_probe_lifecycle",
     "fixtures/probe_lifecycle.bpf.o",
+    "examples/xdp_main",
+    "examples/xdp_count.bpf.o",
+    "examples/attach_driver",
+    "fixtures/attach_targets.bpf.o",
+    "uprobe_target",
 ]
 
 

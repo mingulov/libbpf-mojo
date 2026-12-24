@@ -681,7 +681,8 @@ foreach(test_name probe_gate native_host_probe_gate)
 endforeach()
 
 # XDP and user probe attachment. The same object and target process serve the
-# host tests, where native attachment is replaced, and the live suite.
+# host tests, where native attachment is replaced, and the live suite, which
+# also runs the XDP example.
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/fixtures
   COMMAND ${CLANG_EXE} --target=bpf -D__TARGET_ARCH_x86 -O2 -g -Wall
@@ -689,8 +690,16 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o
     -c ${LMB_ROOT}/tests/fixtures/bpf/attach_targets.bpf.c
     -o ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o
   DEPENDS ${LMB_ROOT}/tests/fixtures/bpf/attach_targets.bpf.c VERBATIM)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/examples/xdp_count.bpf.o
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/examples
+  COMMAND ${CLANG_EXE} --target=bpf -O2 -g -Wall
+    -I${LIBBPF_ROOT}/include -I/usr/include/${CMAKE_SYSTEM_PROCESSOR}-linux-gnu
+    -c ${LMB_ROOT}/examples/xdp/count.bpf.c
+    -o ${CMAKE_BINARY_DIR}/examples/xdp_count.bpf.o
+  DEPENDS ${LMB_ROOT}/examples/xdp/count.bpf.c VERBATIM)
 add_custom_target(attach_targets_fixture ALL
-  DEPENDS ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o)
+  DEPENDS ${CMAKE_BINARY_DIR}/fixtures/attach_targets.bpf.o
+    ${CMAKE_BINARY_DIR}/examples/xdp_count.bpf.o)
 add_dependencies(attach_targets_fixture libbpf_external)
 foreach(variant uprobe_target uprobe_target_stripped)
   add_executable(${variant} ${LMB_ROOT}/tests/live/uprobe_target.c)
