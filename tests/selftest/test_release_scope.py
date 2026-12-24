@@ -236,14 +236,19 @@ class ReleaseScope(unittest.TestCase):
         self.assertFalse((WORKFLOWS / "release.yml").exists(),
                          "legacy tag-triggered runtime publisher is present")
 
-    def test_source_release_is_the_only_manual_writer_and_carries_one_artifact_id(self):
+    def test_source_release_is_the_only_writer_and_carries_one_artifact_id(self):
         path = WORKFLOWS / "source-release.yml"
         self.assertTrue(path.is_file(), "approved CI release workflow is missing")
         text = path.read_text()
         events = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
-        self.assertEqual(re.findall(r"^  ([a-z_]+):", events, re.M), ["workflow_dispatch"])
+        self.assertEqual(re.findall(r"^  ([a-z_]+):", events, re.M), ["push", "workflow_dispatch"])
+        self.assertIn('tags: ["v*.*.*"]', events)
+        self.assertNotIn("branches:", events)
         self.assertIn("\npermissions: {}\n", text)
-        self.assertIn("\n    environment: source-release\n", text)
+        # A rehearsal must not reach a job that can write.
+        for job in re.split(r"(?m)^  (?=[a-z]+:$)", text.split("\njobs:\n", 1)[1])[1:]:
+            if ": write" in job:
+                self.assertIn("\n    if: github.event_name == 'push'\n", job)
         self.assertEqual(text.count("      contents: write"), 1)
         self.assertEqual(text.count("      attestations: write"), 1)
         self.assertEqual(text.count("      id-token: write"), 1)
