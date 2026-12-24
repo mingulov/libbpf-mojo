@@ -1,22 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-# A tag push never runs this workflow. Only the canonical repository owner
-# can launch the explicit source-only promotion; no packaging of runtimes.
-# The version is the workspace version in pixi.toml. The selected tag must
-# be exactly "v" plus that version, at the reviewed commit.
+# A pushed version tag builds, tests, attests and publishes the source
+# archive, without further questions. The tag must be "v" plus the workspace
+# version in pixi.toml, on a commit of main whose CI run is green.
+# A manual run is a rehearsal: it checks and builds, and publishes nothing.
 name: source release
 run-name: source release ${{ github.ref_name }}
 
 on:
+  push:
+    tags: ["v*.*.*"]
   workflow_dispatch:
-    inputs:
-      expected_commit:
-        description: Reviewed full main commit SHA that the selected version tag names
-        type: string
-        required: true
-      authorization:
-        description: Type 'publish TAG source-only' with the selected tag, for example vX.Y.Z
-        type: string
-        required: true
 
 permissions: {}
 concurrency:
@@ -25,19 +18,13 @@ concurrency:
 
 env:
   TAG: ${{ github.ref_name }}
-  RELEASE_ENV: source-release
+  EXPECTED: ${{ github.sha }}
   CHECKSUMS: SHA256SUMS.txt
   MODULAR_TELEMETRY_ENABLED: "0"
 
 jobs:
   prepare:
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.repository == 'mingulov/libbpf-mojo' &&
-      github.actor == 'mingulov' && github.triggering_actor == 'mingulov' &&
-      github.run_attempt == 1 && github.ref_protected &&
-      github.ref_type == 'tag' && startsWith(github.ref_name, 'v') &&
-      inputs.authorization == format('publish {0} source-only', github.ref_name)
+    if: github.repository == 'mingulov/libbpf-mojo' && github.actor == 'mingulov'
     permissions:
       contents: read
       actions: read
@@ -49,37 +36,12 @@ jobs:
       archive_sha: ${{ steps.seal.outputs.archive_sha }}
       checksum_sha: ${{ steps.seal.outputs.checksum_sha }}
     steps:
-      - name: Validate explicit release request
+      - name: Check the main CI run of this commit
         env:
-          EXPECTED: ${{ inputs.expected_commit }}
-          APPROVAL: ${{ inputs.authorization }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REPOSITORY" == mingulov/libbpf-mojo ]]
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$GITHUB_ACTOR" == mingulov && "$GITHUB_TRIGGERING_ACTOR" == mingulov ]]
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_PROTECTED" == true ]]
-          [[ "$APPROVAL" == "publish $TAG source-only" ]]
-          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ && "$EXPECTED" == "$GITHUB_SHA" ]]
-      - name: Check release environment and exact main CI
-        env:
-          EXPECTED: ${{ inputs.expected_commit }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
-          # Fail closed before building/attesting if the named environment is
-          # absent or was implicitly created without protections.
-          gh api "$repo/environments/$RELEASE_ENV" | jq -e --arg owner "$GITHUB_ACTOR" '
-            .deployment_branch_policy.custom_branch_policies == true and
-            any(.protection_rules[]; .type == "required_reviewers" and
-              .prevent_self_review == false and
-              any(.reviewers[]; .type == "User" and .reviewer.login == $owner))'
-          gh api "$repo/environments/$RELEASE_ENV/deployment-branch-policies" |
-            jq -e --arg tag "$TAG" '
-              .total_count == 1 and
-              any(.branch_policies[]; .type == "tag" and .name == $tag)'
           # The newest main CI run of this commit must be green, and so must
           # every job in it. The names are spelled out so that a job missing
           # from the run cannot pass unnoticed.
@@ -106,16 +68,15 @@ jobs:
         id: version
         run: |
           set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("pixi.toml","rb"))["workspace"]["version"])')"
-          [[ "$TAG" == "v$version" ]]
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$TAG" == "v$version" ]]
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build only the source archive
-        env:
-          EXPECTED: ${{ inputs.expected_commit }}
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
-          [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$EXPECTED" ]]
           work="$RUNNER_TEMP/lmb-passive"
           mkdir "$work"
           git clone --quiet --no-local "$PWD" "$work/source"
@@ -152,7 +113,7 @@ jobs:
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: libbpf-mojo-${{ github.ref_name }}-source-release
+          name: libbpf-mojo-v${{ steps.version.outputs.version }}-source-release
           path: |
             ${{ runner.temp }}/lmb-passive/dist/libbpf-mojo-${{ steps.version.outputs.version }}-source.tar.gz
             ${{ runner.temp }}/lmb-passive/dist/SHA256SUMS.txt
@@ -160,6 +121,7 @@ jobs:
           retention-days: 7
 
   attest:
+    if: github.event_name == 'push'
     needs: prepare
     permissions:
       actions: read
@@ -194,8 +156,8 @@ jobs:
             candidate/SHA256SUMS.txt
 
   publish:
+    if: github.event_name == 'push'
     needs: [prepare, attest]
-    environment: source-release
     permissions:
       actions: read
       attestations: read
@@ -210,7 +172,6 @@ jobs:
       - name: Verify and promote exactly the attested source files
         working-directory: candidate
         env:
-          EXPECTED: ${{ inputs.expected_commit }}
           VERSION: ${{ needs.prepare.outputs.version }}
           ARCHIVE: libbpf-mojo-${{ needs.prepare.outputs.version }}-source.tar.gz
           ARCHIVE_SHA: ${{ needs.prepare.outputs.archive_sha }}
@@ -218,17 +179,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REPOSITORY" == mingulov/libbpf-mojo ]]
-          [[ "$GITHUB_ACTOR" == mingulov && "$GITHUB_TRIGGERING_ACTOR" == mingulov ]]
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ && "$EXPECTED" == "$GITHUB_SHA" && "$GITHUB_REF" == "refs/tags/$TAG" ]]
           repo="repos/$GITHUB_REPOSITORY"
-          # Require a genuine review record for this run, not merely an
-          # environment name, implicit creation, or administrator bypass.
-          gh api "$repo/actions/runs/$GITHUB_RUN_ID/approvals" |
-            jq -e --arg env "$RELEASE_ENV" '
-              any(.[]; .state == "approved" and .user.login == "mingulov" and
-                  any(.environments[]; .name == $env))'
           test -f "$ARCHIVE" && test ! -L "$ARCHIVE"
           test -f "$CHECKSUMS" && test ! -L "$CHECKSUMS"
           [[ "$(find . -mindepth 1 | wc -l)" == 2 ]]

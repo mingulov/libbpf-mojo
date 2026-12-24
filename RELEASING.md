@@ -49,57 +49,39 @@ procedure or from successful runtime-rehearsal CI.
    source bytes differently). GitHub’s automatic archives are **not** the
    tested, checksummed asset.
 
-## Publish later through GitHub Actions
+## Publish
 
-Ordinary push/PR workflows are read-only and do not attest or publish.
-A version-tag push alone does not run the source publisher. **Never tag an
-older commit** with the removed runtime publisher, because a tag push can
-use workflow definitions from the tagged revision. Before any tag, verify
-that the selected green main commit contains
-`.github/workflows/source-release.yml` and no `.github/workflows/release.yml`.
+Pushing a version tag publishes the release. Nobody is asked again, so the
+tag is the approval.
 
-These are separate, explicit maintainer steps, not branch rehearsal:
-
-1. In GitHub, create an enabled ruleset for the exact version tag that
-   prevents replacement or deletion. Set up the environment
-   `source-release`: choose **Selected branches and tags**, allow only
-   the exact version **tag**, and list repository owner `mingulov` as a
-   required reviewer. This repository expects the owner to dispatch and
-   approve, so permit self-review for this environment; the publishing
-   job independently checks GitHub's actual review record. Disable
-   administrator bypass. An absent, implicitly created, or unprotected
-   environment does not suffice.
-2. With publication separately authorized, create the protected tag at
-   the reviewed 40-character main commit SHA after the `ci` run of that
-   main commit passes. The workflow requires that run and each of its jobs
-   to be green, and the tag to match `pixi.toml` at that commit. Check that
-   the tag resolves to that exact commit and that no GitHub Release or draft
-   already uses it.
-   Use your normal signing procedure if you sign release tags.
-3. From the repository owner account, open **Actions → source release
-   → Run workflow** on the version tag, supply `expected_commit` and
-   type `publish <tag> source-only`, for example
-   `publish vX.Y.Z source-only`, for `authorization`. Alternatively,
-   with `REVIEWED_SHA` set to the full verified commit:
+1. Wait until the `ci` run of the `main` commit is green. The release
+   workflow checks that run and each of its jobs.
+2. Rehearse on `main`. This checks and builds, and publishes nothing:
 
    ```sh
-   gh workflow run source-release.yml --repo mingulov/libbpf-mojo --ref "v$version" \
-     -f expected_commit="$REVIEWED_SHA" -f authorization="publish v$version source-only"
+   gh workflow run source-release.yml --repo mingulov/libbpf-mojo --ref main
    ```
 
-4. Review the Ubuntu/Fedora archive-acceptance and attestation steps.
-   Approve the `source-release` deployment from the same owner account
-   only if their evidence is correct. The isolated final job receives the
-   already tested two files, not a rebuild. It verifies both GitHub artifact
-   attestations, stages a draft, compares both GitHub asset digests to the
-   prepared bytes, and then publishes the release. It never replaces an
-   existing release or writes tags. If a failure leaves a draft, review it
-   before any new action; do not rerun or overwrite it.
+3. Tag that commit and push the tag:
+
+   ```sh
+   git tag -s "v$version" -m "libbpf-mojo $version" "$REVIEWED_SHA"
+   git push origin "v$version"
+   ```
+
+The workflow builds the archive, tests it in clean Ubuntu and Fedora
+containers, attests both files, stages a draft, compares the stored files
+with the tested ones and publishes. It never replaces a release. If it stops,
+it has published nothing: fix the reason and re-run the failed jobs. Delete a
+leftover draft first.
+
+A ruleset keeps `v*` tags from being moved or deleted. A wrong tag therefore
+stays: use the next version. **Never tag a commit that contains
+`.github/workflows/release.yml`**, the removed runtime publisher.
 
 GitHub attests the source archive and checksum, not a Modular SDK, compiler
 or resulting locally built native binary. No attestation is published for a
-branch rehearsal. A legitimate release run is needed to demonstrate real
-OIDC issuance, signing, environment review and publication.
+rehearsal.
 
 ## Verify the published source and its attestation
 
