@@ -11,6 +11,7 @@
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include "generic_events_host.h"
 #include "generic_events.h"
@@ -47,6 +48,9 @@ static unsigned alloc_ordinal, alloc_seen, mmap_ordinal, mmap_seen;
 static struct {void *address; size_t length;} mappings[32];
 static void *tokens[32];
 static int epoll_owned[32];
+/* Descriptors that stand for XDP links, plus one; the last request seen. */
+static int xdp_owned[32];
+static uint64_t last_request[GE_UPROBE_RETURN - GE_OBJECT_LOAD];
 #ifdef LMB_EVENTS_SHARED_TEST
 static struct lmb_buffer *live_buffers[32];
 static uint64_t retired_received, retired_delivered, retired_malformed, retired_dropped;
@@ -56,7 +60,7 @@ static void producer_begin(void);
 static void producer_end(void);
 static int resources_live(void) {
     for (size_t i = 0; i < 32; i++)
-        if (tokens[i] || mappings[i].address || epoll_owned[i]) return 1;
+        if (tokens[i] || mappings[i].address || epoll_owned[i] || xdp_owned[i]) return 1;
 #ifdef LMB_EVENTS_SHARED_TEST
     for (size_t i = 0; i < 32; i++) if (live_buffers[i]) return 1;
 #endif
@@ -125,8 +129,9 @@ uint64_t lmb_events_call_count(uint32_t query) {
     }
     if (query == GE_WRITER_ACTIVE) return writer != NULL;
     if (query == GE_LIVE_LINKS) {
-        uint64_t n = 0; for (size_t i = 0; i < 32; i++) if (tokens[i]) n++; return n;
+        uint64_t n = 0; for (size_t i = 0; i < 32; i++) n += !!tokens[i] + !!xdp_owned[i]; return n;
     }
+    if (query > GE_OBJECT_LOAD && query <= GE_UPROBE_RETURN) return last_request[query - GE_OBJECT_LOAD - 1];
 #ifdef LMB_EVENTS_SHARED_TEST
     if (query >= GE_RECEIVED && query <= GE_DROPPED) {
         uint64_t n = query == GE_RECEIVED ? retired_received : query == GE_DELIVERED ? retired_delivered :
@@ -222,6 +227,35 @@ struct bpf_link *__wrap_bpf_program__attach_kprobe(const struct bpf_program *pro
     for (size_t i = 0; i < 32; i++) if (!tokens[i]) { tokens[i] = token; return token; }
     stop("test link token limit"); return NULL;
 }
+static void requested(unsigned query, uint64_t value) { last_request[query - GE_OBJECT_LOAD - 1] = value; }
+int __wrap_bpf_link_create(int prog_fd, int target_fd, enum bpf_attach_type type,
+        const struct bpf_link_create_opts *opts) {
+    calls[GE_ATTACH]++;
+    CHECK(prog_fd == program_fd && type == BPF_XDP && opts && opts->sz == sizeof(*opts));
+    requested(GE_XDP_IFINDEX, (uint64_t)target_fd); requested(GE_XDP_FLAGS, opts->flags);
+    if (attach_code) { errno = -attach_code; return attach_code; }
+    int fd = open("/dev/null", O_RDONLY | O_CLOEXEC); CHECK(fd >= 0);
+    for (size_t i = 0; i < 32; i++) if (!xdp_owned[i]) { xdp_owned[i] = fd + 1; return fd; }
+    stop("test link descriptor limit"); return -1;
+}
+struct bpf_link *__real_bpf_program__attach_uprobe_opts(const struct bpf_program *, pid_t,
+    const char *, size_t, const struct bpf_uprobe_opts *);
+struct bpf_link *__wrap_bpf_program__attach_uprobe_opts(const struct bpf_program *program,
+        pid_t pid, const char *binary, size_t offset, const struct bpf_uprobe_opts *opts) {
+    calls[GE_ATTACH]++;
+    CHECK(program && binary && opts && opts->attach_mode == PROBE_ATTACH_MODE_LINK);
+    /* The real lookup reads the binary and fails before a probe exists. */
+    if (opts->func_name && !strcmp(opts->func_name, "lmb_absent"))
+        return __real_bpf_program__attach_uprobe_opts(program, pid, binary, offset, opts);
+    CHECK(opts->func_name && !strcmp(opts->func_name, "lmb_target_work"));
+    requested(GE_UPROBE_OFFSET, offset); requested(GE_UPROBE_PID, (uint64_t)(int64_t)pid);
+    requested(GE_UPROBE_RETURN, opts->retprobe);
+    if (attach_code) { errno = -attach_code; return NULL; }
+    void *token = __real_calloc(1, 16);
+    CHECK(token != NULL);
+    for (size_t i = 0; i < 32; i++) if (!tokens[i]) { tokens[i] = token; return token; }
+    stop("test link token limit"); return NULL;
+}
 int __wrap_bpf_link__destroy(struct bpf_link *link) {
     for (size_t i = 0; i < 32; i++) if (tokens[i] == link && link) {
         calls[GE_DESTROY]++; free(tokens[i]); tokens[i] = NULL;
@@ -289,6 +323,7 @@ int __wrap_close(int fd) {
     if (!rc) {
         if (fd == ring_fd) ring_fd = -1;
         for (size_t i = 0; i < 32; i++) if (epoll_owned[i] == fd + 1) epoll_owned[i] = 0;
+        for (size_t i = 0; i < 32; i++) if (xdp_owned[i] == fd + 1) { xdp_owned[i] = 0; calls[GE_DESTROY]++; }
     }
     return rc;
 }

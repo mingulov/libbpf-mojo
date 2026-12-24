@@ -37,7 +37,11 @@ LIBBPF_MOJO_GENERIC_1 {
         lmb_object_map_next_key_v1;
         lmb_program_test_run_v1;
         lmb_object_attach_v1;
+        lmb_object_attach_xdp_v1;
+        lmb_object_attach_uprobe_v1;
         lmb_link_close_v1;
+        lmb_object_program_name_v1;
+        lmb_object_map_name_v1;
         lmb_buffer_open_v1;
         lmb_buffer_poll_v1;
         lmb_buffer_close_v1;
