@@ -36,7 +36,13 @@ successful load.
 Verifier-log retention applies per program: `LOG_ON_FAILURE` retains
 only failed program loads, while `LOG_ALWAYS` also retains successful
 program logs. An object failure before any program attempt produces
-no program logs. Each retained log respects the configured cap.
+no program logs. Each retained log respects the configured cap. A longer
+log keeps its end, where the verifier explains the refusal, and
+`ProgramMetadata.log_truncated` reports the missing text. Set
+`ObjectOptions.log_keep_end` to False to keep the start instead.
+`LOG_ON_FAILURE` loads without a log first and asks for one only after a
+refusal, so prefer it to `LOG_ALWAYS` unless you need the log of a program
+that loads.
 
 `Object` is move-only. Its `program(name)` and `map(name)` methods
 return move-only `ProgramView` and `MapView` owners. Views retain a

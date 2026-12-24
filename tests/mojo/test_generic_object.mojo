@@ -6,9 +6,16 @@ from std.testing import TestSuite, assert_equal, assert_false, assert_true
 from libbpf_mojo import (
     AUTOLOAD_DISABLE,
     AUTOLOAD_ENABLE,
+    LOG_ALWAYS,
 )
 from libbpf_mojo.error import EBUSY, EINVAL, ENOSYS
-from libbpf_mojo.object import Object, ObjectOptions, ProgramView, MapView
+from libbpf_mojo.object import (
+    Object,
+    ObjectOptions,
+    ProgramMetadata,
+    ProgramView,
+    MapView,
+)
 
 
 def elf() raises -> List[UInt8]:
@@ -173,6 +180,57 @@ def test_empty_map_name() raises:
     obj.close()
 
 
+def refused_log(options: ObjectOptions, window: Int) raises -> ProgramMetadata:
+    """What a caller reads after a refusal with a 13052-byte verifier log."""
+    var data = Path(getenv("LMB_GENERIC_MAPS_FIXTURE")).read_bytes()
+    var obj = Object.open_with_lib(
+        Span(data), getenv("LMB_GENERIC_TESTFAKE_LIB"), options
+    )
+    var reset = obj._lib[]._handle.get_function[NoneType](
+        "lmb_test_generic_reset"
+    )
+    reset()
+    var scenario = obj._lib[]._handle.get_function[NoneType](
+        "lmb_test_generic_scenario"
+    )
+    scenario(UInt32(21))
+    var code = Int32(0)
+    try:
+        obj.load()
+    except e:
+        code = e.code
+    assert_equal(code, Int32(-13))
+    scenario(UInt32(0))
+    var view = obj.program(String("packet_control"))
+    var meta = view.info(window)
+    view.close()
+    obj.close()
+    return meta^
+
+
+def test_refusal_reason_survives_short_log() raises:
+    var options = ObjectOptions(log_level=LOG_ALWAYS, log_capacity=100)
+    var end = String(
+        "0998: r0 = 0\n0999: r0 = 0\n"
+        "R1 invalid mem access 'scalar'\nprocessed 1000 insns\n"
+    )
+    for window in [100, 4096]:
+        var meta = refused_log(options, window)
+        var text = String(from_utf8_lossy=Span(meta.log))
+        assert_equal(text, "0997: r0 = 0\n" + end)
+        assert_equal(meta.log_actual, UInt64(13052))
+        assert_true(meta.log_truncated)
+    # The window can be the shorter of the two.
+    var meta = refused_log(options, 80)
+    assert_equal(String(from_utf8_lossy=Span(meta.log)), end)
+    assert_true(meta.log_truncated)
+    options.log_capacity = 65536
+    meta = refused_log(options, 65536)
+    assert_equal(len(meta.log), 13052)
+    assert_equal(meta.log_actual, UInt64(13052))
+    assert_false(meta.log_truncated)
+
+
 def main() raises:
     var suite = TestSuite()
     suite.test[test_open_metadata]()
@@ -184,4 +242,5 @@ def main() raises:
     suite.test[test_parse_and_missing_symbols]()
     suite.test[test_nomap_and_fd_stability]()
     suite.test[test_empty_map_name]()
+    suite.test[test_refusal_reason_survives_short_log]()
     suite^.run()

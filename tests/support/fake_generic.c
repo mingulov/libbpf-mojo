@@ -8,6 +8,7 @@
  * 6 omitted outputs (packet37/context0); 7 empty inputs/outputs;
  * 9 high u32 key; 99 deliberate unscripted BPF trap.
  * Scenarios 10-20 add key/error/ABI controls; 18/19 count key entries.
+ * Scenario 21 refuses the load after a long verifier log.
  * Operation0 counts scripted syscalls; 7/8/9 count public entries. */
 #include <errno.h>
 #include <linux/bpf.h>
@@ -52,7 +53,7 @@ void lmb_test_generic_scenario(uint32_t number) {
         syscall(SYS_bpf, BPF_PROG_LOAD, &attr, (unsigned int)sizeof(attr));
         _exit(95);
     }
-    require(number <= 20 && number != 8, "known scenario ID");
+    require(number <= 21 && number != 8, "known scenario ID");
     selected = number;
 }
 
@@ -64,6 +65,18 @@ uint64_t lmb_test_generic_close_count(void) { return closes; }
 
 int __wrap_bpf_object__load(struct bpf_object *object) {
     require(object != NULL, "real parsed object at aggregate load");
+    if (selected == 21) {
+        struct bpf_program *program;
+        bpf_object__for_each_program(program, object) {
+            size_t size = 0, at = 0;
+            char *log = (char *)bpf_program__log_buf(program, &size);
+            require(log && size >= 65536, "log buffer for every program");
+            for (unsigned i = 0; i < 1000; i++)
+                at += (size_t)sprintf(log + at, "%04u: r0 = 0\n", i);
+            strcpy(log + at, "R1 invalid mem access 'scalar'\nprocessed 1000 insns\n");
+        }
+        return -EACCES;
+    }
     return 0;
 }
 int __wrap_libbpf_num_possible_cpus(void) { return 3; }
