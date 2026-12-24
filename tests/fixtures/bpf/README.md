@@ -9,7 +9,7 @@ bridge transport, never any application's event semantics.
 
 ## Files
 
-- `ring_test.bpf.c`: two tracepoint programs plus maps.
+- `ring_test.bpf.c`: three tracepoint programs plus maps.
   - Program `on_getpid` on `syscalls:sys_enter_getpid` emits a
     16-byte record (pid, tag `0xA02`, timestamp) for the one PID
     stored in the `filter` map (key 0). Everything else is ignored
@@ -19,6 +19,8 @@ bridge transport, never any application's event semantics.
   - Program `on_getpid_small` on the same tracepoint emits an
     8-byte record (pid, tag `0xA03`) under the same filter, for
     skip-loop tests with a small raw cap.
+  - Program `on_getpid_quiet` emits an 8-byte record (tag `0xA04`)
+    without waking the consumer, for polls that must not wait.
   - `events`: ring buffer feeding the poll tests.
   - `filter`: hash map holding the target PID (key 0) plus the
     test's PID-namespace identity (keys 1-2: `st_dev`/`st_ino` of

@@ -679,6 +679,8 @@ pointers-before-state position.
   record, and a later retry delivers it exactly once;
   timeout yields success with both zero; interrupted waits
   report `-EINTR` with both zero, distinctly from timeout.
+  Records already in the ring are taken before any wait, and
+  the call waits only when the ring gave it no record at all.
   One call consumes until one record stages, the ring
   drains, or 64 records pass without staging. Malformed
   records are skipped and counted, never surfaced; valid

@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "libbpf_mojo_generic.h"
 #include "testutil.h"
 
 #define TAG 0xA02u
@@ -43,6 +44,124 @@ static int parse_frames(const uint8_t *buf, uint32_t len, uint32_t pid,
     }
     *frames_out = frames;
     return 0;
+}
+
+static double seconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+}
+
+static int is_quiet_frame(const uint8_t *dst, uint64_t used, uint32_t pid) {
+    return used == 16 && lmb_le32(dst) == 8 && lmb_le32(dst + 8) == pid &&
+           lmb_le32(dst + 12) == 0xA04u;
+}
+
+/* A record submitted with BPF_RB_NO_WAKEUP is in the ring, but no epoll
+ * event will announce it. A poll that starts afterwards must deliver it
+ * without waiting. The second round follows a wait that timed out. */
+static void quiet_session(const uint8_t *elf, uint64_t elf_len,
+                          const uint64_t filter[3], uint32_t pid) {
+    struct lmb_options_v1 o;
+    struct lmb_attach_v1 site;
+    struct lmb_name_v1 map;
+    struct lmb_session *s = NULL;
+    uint8_t dst[64];
+    uint32_t written = 0, required = 0, key;
+    int round;
+
+    lmb_make_options(&o, "events", 4096);
+    if (lmb_open(elf, elf_len, &o, &s) != 0 || lmb_load(s) != 0) {
+        LMB_FAIL("quiet-session-setup", "open and load must succeed");
+        lmb_close(&s);
+        return;
+    }
+    lmb_make_name(&map, "filter");
+    for (key = 0; key < 3; key++)
+        LMB_CHECK(lmb_map_write(s, &map, (const uint8_t *)&key, 4,
+                                (const uint8_t *)&filter[key], 8) == 0,
+                  "quiet-session-filter", "filter write must succeed");
+    lmb_make_attach(&site, "on_getpid_quiet", LMB_ATTACH_TRACEPOINT,
+                    "syscalls", "sys_enter_getpid");
+    LMB_CHECK(lmb_attach(s, &site, 1) == 0, "quiet-session-attach",
+              "attach must succeed");
+    for (round = 0; round < 2; round++) {
+        double start, took;
+        int32_t rc;
+        syscall(SYS_getpid);
+        start = seconds();
+        rc = lmb_poll(s, dst, sizeof(dst), &written, &required, 2000);
+        took = seconds() - start;
+        LMB_CHECK(rc == 0 && is_quiet_frame(dst, written, pid) && took < 1.0,
+                  "quiet-session",
+                  "round %d: rc=%d written=%u after %.3f s", round, rc,
+                  written, took);
+        LMB_CHECK(lmb_poll(s, dst, sizeof(dst), &written, &required, 50) ==
+                          0 && written == 0,
+                  "quiet-session-empty", "an empty ring must time out");
+    }
+    LMB_CHECK(lmb_close(&s) == 0, "quiet-session-close", "close must succeed");
+}
+
+static void quiet_buffer(const uint8_t *elf, uint64_t elf_len,
+                         const uint64_t filter[3], uint32_t pid) {
+    struct lmb_object_options_v1 o = {.abi_version = 1,
+                                      .struct_size = sizeof(o)};
+    struct lmb_attach_options_v1 site = {
+        .abi_version = 1,
+        .struct_size = sizeof(site),
+        .family = LMB_ATTACH_FAMILY_TRACEPOINT,
+        .program = {(const uint8_t *)"on_getpid_quiet", 15},
+        .target_a = {(const uint8_t *)"syscalls", 8},
+        .target_b = {(const uint8_t *)"sys_enter_getpid", 16}};
+    struct lmb_buffer_options_v1 ring = {.abi_version = 1,
+                                         .struct_size = sizeof(ring),
+                                         .ring = {(const uint8_t *)"events", 6},
+                                         .max_raw_bytes = 4096,
+                                         .stage_slots = 1};
+    struct lmb_name_v1 map;
+    struct lmb_object *object = NULL;
+    struct lmb_link *link = NULL;
+    struct lmb_buffer *buffer = NULL;
+    uint8_t dst[64];
+    uint64_t used = 0, needed = 0;
+    uint32_t key;
+    int round;
+
+    if (lmb_object_open_v1(elf, elf_len, &o, &object) != 0 ||
+        lmb_object_load_v1(object) != 0) {
+        LMB_FAIL("quiet-buffer-setup", "open and load must succeed");
+        lmb_object_close_v1(&object);
+        return;
+    }
+    lmb_make_name(&map, "filter");
+    for (key = 0; key < 3; key++)
+        LMB_CHECK(lmb_object_map_update_v1(object, &map, (const uint8_t *)&key,
+                                           4, (const uint8_t *)&filter[key], 8,
+                                           0) == 0,
+                  "quiet-buffer-filter", "filter write must succeed");
+    LMB_CHECK(lmb_object_attach_v1(object, &site, &link) == 0 &&
+                  lmb_buffer_open_v1(object, &ring, &buffer) == 0,
+              "quiet-buffer-attach", "attach and ring open must succeed");
+    for (round = 0; buffer && round < 2; round++) {
+        double start, took;
+        int32_t rc;
+        syscall(SYS_getpid);
+        start = seconds();
+        rc = lmb_buffer_poll_v1(buffer, dst, sizeof(dst), 2000, &used,
+                                &needed);
+        took = seconds() - start;
+        LMB_CHECK(rc == 0 && is_quiet_frame(dst, used, pid) && took < 1.0,
+                  "quiet-buffer", "round %d: rc=%d used=%llu after %.3f s",
+                  round, rc, (unsigned long long)used, took);
+        LMB_CHECK(lmb_buffer_poll_v1(buffer, dst, sizeof(dst), 50, &used,
+                                     &needed) == 0 && used == 0,
+                  "quiet-buffer-empty", "an empty ring must time out");
+    }
+    LMB_CHECK(lmb_buffer_close_v1(&buffer) == 0 &&
+                  lmb_link_close_v1(&link) == 0 &&
+                  lmb_object_close_v1(&object) == 0,
+              "quiet-buffer-close", "close must succeed");
 }
 
 int main(int argc, char **argv) {
@@ -417,6 +536,16 @@ int main(int argc, char **argv) {
     }
     LMB_CHECK(lmb_detach(s) == 0 && lmb_close(&s) == 0 && s == NULL,
               "teardown-ok", "teardown must succeed");
+    {
+        struct stat ns;
+        if (stat("/proc/self/ns/pid", &ns) != 0) {
+            LMB_FAIL("quiet-setup", "cannot stat pid namespace");
+        } else {
+            uint64_t want[3] = {pid, (uint64_t)ns.st_dev, (uint64_t)ns.st_ino};
+            quiet_session(elf, elf_len, want, pid);
+            quiet_buffer(elf, elf_len, want, pid);
+        }
+    }
 
     free(elf);
     return lmb_failures ? 1 : 0;

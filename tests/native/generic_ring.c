@@ -228,18 +228,18 @@ static void waits(struct lmb_buffer *ring) {
     uint64_t consumes = lmb_events_call_count(GE_CONSUME), waits = lmb_events_call_count(GE_WAIT);
     ge_wait_result(0, 0);
     CHECK(lmb_buffer_poll_v1(ring, bytes, 24, 17, &used, &needed) == 0 && !used && !needed); ge_diagnostic(0, 0, 0);
-    CHECK(lmb_events_call_count(GE_CONSUME) == consumes && lmb_events_call_count(GE_WAIT) == waits + 1);
+    CHECK(lmb_events_call_count(GE_CONSUME) == consumes + 1 && lmb_events_call_count(GE_WAIT) == waits + 1);
     CHECK(ge_last_timeout() == 17);
     ge_wait_result(-1, EINTR);
     CHECK(lmb_buffer_poll_v1(ring, bytes, 24, -1, &used, &needed) == -EINTR && !used && !needed); ge_diagnostic(13, 1, -EINTR);
-    CHECK(lmb_events_call_count(GE_CONSUME) == consumes && lmb_events_call_count(GE_WAIT) == waits + 2);
+    CHECK(lmb_events_call_count(GE_CONSUME) == consumes + 2 && lmb_events_call_count(GE_WAIT) == waits + 2);
     CHECK(ge_last_timeout() == -1);
     ge_wait_result(-1, EIO);
     CHECK(lmb_buffer_poll_v1(ring, bytes, 24, 35, &used, &needed) == -EIO && !used && !needed); ge_diagnostic(13, 1, -EIO);
     CHECK(ge_last_timeout() == 35);
     ge_wait_result(1, 0); ge_consume_fault(-ENOSPC);
     CHECK(lmb_buffer_poll_v1(ring, bytes, 24, 36, &used, &needed) == -ENOSPC && !used && !needed); ge_diagnostic(13, 2, -ENOSPC);
-    CHECK(ge_last_timeout() == 36);
+    CHECK(ge_last_timeout() == 35); /* A failed read is reported without a wait. */
     ge_consume_fault(0); ge_epoll_fd_fault(-EBADF);
     uint64_t prior_waits = lmb_events_call_count(GE_WAIT);
     CHECK(lmb_buffer_poll_v1(ring, bytes, 24, 37, &used, &needed) == -EBADF && !used && !needed);

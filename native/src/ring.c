@@ -88,7 +88,13 @@ int32_t lmb_poll(struct lmb_session *session, uint8_t *dst,
     *written = 0;
     *required = 0;
     if (session->stage_len == 0) {
-        if (timeout_ms != 0) {
+        /* Take what is already there. A record submitted without a wakeup
+         * never ends a wait. Skipped records also end the call. */
+        uint64_t received = session->received;
+        rc = drain_one(session);
+        if (rc < 0)
+            return rc;
+        if (timeout_ms != 0 && session->received == received) {
             struct epoll_event ev;
             int epfd = ring_buffer__epoll_fd(session->rb);
             if (epfd < 0) {
@@ -109,10 +115,10 @@ int32_t lmb_poll(struct lmb_session *session, uint8_t *dst,
             }
             if (rc == 0)
                 return 0;
+            rc = drain_one(session);
+            if (rc < 0)
+                return rc;
         }
-        rc = drain_one(session);
-        if (rc < 0)
-            return rc;
     }
     if (session->stage_len == 0)
         return 0;

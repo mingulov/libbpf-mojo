@@ -164,4 +164,22 @@ int on_getpid_small(void *ctx) {
     return 0;
 }
 
+/* The kernel sends no wakeup for this record, as in producers that batch
+ * their notifications: an epoll wait alone never sees it. */
+SEC("tracepoint/syscalls/sys_enter_getpid")
+int on_getpid_quiet(void *ctx) {
+    struct small_event ev;
+    __u32 tgid;
+
+    (void)ctx;
+    tgid = self_match();
+    if (!tgid)
+        return 0;
+    ev.pid = tgid;
+    ev.tag = 0xA04u;
+    if (bpf_ringbuf_output(&events, &ev, sizeof(ev), BPF_RB_NO_WAKEUP) != 0)
+        bump(2);
+    return 0;
+}
+
 char LMB_LICENSE[] SEC("license") = "GPL";

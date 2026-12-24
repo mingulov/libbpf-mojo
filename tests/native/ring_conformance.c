@@ -179,12 +179,12 @@ static void timeout_session(const char *fixture) {
     CHECK(!written && !required);
     CHECK(ge_last_timeout() == 17);
     CHECK(lmb_events_call_count(GE_WAIT) == waits + 1);
-    CHECK(lmb_events_call_count(GE_CONSUME) == consumes);
+    CHECK(lmb_events_call_count(GE_CONSUME) == consumes + 1);
     ge_sentinel(dst, sizeof(dst), 0xa5);
     CHECK(lmb_poll(s, dst, sizeof(dst), &written, &required, 0) == 0);
     CHECK(!written && !required);
     CHECK(lmb_events_call_count(GE_WAIT) == waits + 1);
-    CHECK(lmb_events_call_count(GE_CONSUME) == consumes + 1);
+    CHECK(lmb_events_call_count(GE_CONSUME) == consumes + 2);
     CHECK(lmb_close(&s) == 0 && !s);
     row_drained();
     puts("conform/timeout session: 0/0 with one exact wait, drain without wait");
@@ -202,16 +202,62 @@ static void timeout_buffer(const char *fixture) {
     CHECK(!used && !needed);
     CHECK(ge_last_timeout() == 17);
     CHECK(lmb_events_call_count(GE_WAIT) == waits + 1);
-    CHECK(lmb_events_call_count(GE_CONSUME) == consumes);
+    CHECK(lmb_events_call_count(GE_CONSUME) == consumes + 1);
     ge_sentinel(dst, sizeof(dst), 0xa5);
     ge_diagnostic(0, 0, 0);
     CHECK(lmb_buffer_poll_v1(pair.buffer, dst, sizeof(dst), 0, &used, &needed) == 0);
     CHECK(!used && !needed);
     CHECK(lmb_events_call_count(GE_WAIT) == waits + 1);
-    CHECK(lmb_events_call_count(GE_CONSUME) == consumes + 1);
+    CHECK(lmb_events_call_count(GE_CONSUME) == consumes + 2);
     close_buffer(&pair);
     row_drained();
     puts("conform/timeout buffer: 0/0 with one exact wait, drain without wait");
+}
+/* A record can sit in the ring with no wakeup to come, because its
+ * producer asked for none. A wait would then last the whole timeout, so
+ * both adapters take what is there first. A ring that held only
+ * malformed records still returns 0/0 at once instead of waiting. */
+static void waiting_session(const char *fixture) {
+    uint8_t dst[24], payload[16];
+    uint32_t written = 0, required = 0;
+    row_begin();
+    struct lmb_session *s = open_session(fixture);
+    uint64_t waits = lmb_events_call_count(GE_WAIT);
+    ge_wait_result(0, 0);
+    ge_payload(payload, 5);
+    ge_publish(payload, 16, 0);
+    CHECK(lmb_poll(s, dst, sizeof(dst), &written, &required, 1000) == 0);
+    CHECK(written == 24 && !required);
+    if (written == 24) ge_frame(dst, 5);
+    CHECK(lmb_events_call_count(GE_WAIT) == waits);
+    ge_publish(NULL, 0, 0);
+    CHECK(lmb_poll(s, dst, sizeof(dst), &written, &required, -1) == 0);
+    CHECK(!written && !required);
+    CHECK(lmb_events_call_count(GE_WAIT) == waits);
+    CHECK(lmb_close(&s) == 0 && !s);
+    row_drained();
+    puts("conform/waiting session: a waiting record needs no wakeup");
+}
+static void waiting_buffer(const char *fixture) {
+    uint8_t dst[24], payload[16];
+    uint64_t used = 0, needed = 0;
+    row_begin();
+    struct buffer_pair pair = open_buffer(fixture);
+    uint64_t waits = lmb_events_call_count(GE_WAIT);
+    ge_wait_result(0, 0);
+    ge_payload(payload, 5);
+    ge_publish(payload, 16, 0);
+    CHECK(lmb_buffer_poll_v1(pair.buffer, dst, sizeof(dst), 1000, &used, &needed) == 0);
+    CHECK(used == 24 && !needed);
+    if (used == 24) ge_frame(dst, 5);
+    CHECK(lmb_events_call_count(GE_WAIT) == waits);
+    ge_publish(NULL, 0, 0);
+    CHECK(lmb_buffer_poll_v1(pair.buffer, dst, sizeof(dst), -1, &used, &needed) == 0);
+    CHECK(!used && !needed);
+    CHECK(lmb_events_call_count(GE_WAIT) == waits);
+    close_buffer(&pair);
+    row_drained();
+    puts("conform/waiting buffer: a waiting record needs no wakeup");
 }
 /* Interrupted waits report EINTR with zero cells on both; the
  * session latches no native error for the interruption. */
@@ -742,6 +788,7 @@ int main(int argc, char **argv) {
     ge_begin(argv[1]);
     fresh_session(argv[1]);
     timeout_session(argv[1]);
+    waiting_session(argv[1]);
     eintr_session(argv[1]);
     malformed_session(argv[1]);
     short_session(argv[1]);
@@ -754,6 +801,7 @@ int main(int argc, char **argv) {
     CHECK(ge_consumer() == ge_producer());
     fresh_buffer(argv[1]);
     timeout_buffer(argv[1]);
+    waiting_buffer(argv[1]);
     eintr_buffer(argv[1]);
     malformed_buffer(argv[1]);
     short_buffer(argv[1]);

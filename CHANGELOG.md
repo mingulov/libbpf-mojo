@@ -16,6 +16,9 @@ commit history has the rest.
   it waits for the trigger's ledger. The default stays 30 seconds.
 - `lmb_last_error` returns a valid header when no error was recorded, so the
   same struct works for the next call.
+- `lmb_poll` and `lmb_buffer_poll_v1` take records that are already in the
+  ring before they wait. A record submitted without a wakeup used to cost
+  the whole timeout.
 
 ## 0.3.0 source-only prerelease
 
