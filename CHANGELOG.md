@@ -1,14 +1,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 # Changelog
 
-Releases use `vX.Y.Z` git tags. The 0.4.0 GitHub prerelease
+Releases use `vX.Y.Z` git tags. The 0.4.0 GitHub release
 contains a source archive plus checksums when published
 (see [releasing](RELEASING.md)). Consumers
 pin the exact version plus tarball hash.
 Entries name user-visible changes only;
 commit history has the rest.
 
-## 0.4.0 source-only prerelease
+## 0.4.0 (source only)
 
 Changes since v0.3.0.
 

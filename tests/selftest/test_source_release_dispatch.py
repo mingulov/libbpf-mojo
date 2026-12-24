@@ -141,9 +141,9 @@ class Dispatch(unittest.TestCase):
                     elif endpoint.endswith("/releases/17"):
                         if "PATCH" in args:
                             assert args[-1] == "draft=false" and (root / "draft").exists()
-                            print(json.dumps({"draft": False, "prerelease": True, "tag_name": os.environ["TAG"]}))
+                            print(json.dumps({"draft": False, "prerelease": False, "tag_name": os.environ["TAG"]}))
                         else:
-                            print(json.dumps({"draft": True, "prerelease": True, "tag_name": os.environ["TAG"],
+                            print(json.dumps({"draft": True, "prerelease": False, "tag_name": os.environ["TAG"],
                                 "assets": [
                                   {"name": os.environ["ARCHIVE"], "state": "uploaded",
                                    "digest": "sha256:" + ("f" * 64 if case == "stored-drift" else os.environ["ARCHIVE_SHA"])},
