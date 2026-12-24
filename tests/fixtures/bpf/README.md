@@ -38,6 +38,12 @@ bridge transport, never any application's event semantics.
   - `test_pinned`: hash map carrying `LIBBPF_PIN_BY_NAME` metadata.
     The bridge must disable pinning before loading; honoring it
     would fail the load or escape a filesystem pin.
+- `verifier_log.bpf.c`: socket filters with long verifier logs.
+  - `accepted_huge` is valid. Its log is several MiB, more than the
+    bridge's 1 MiB working buffer.
+  - `refused_long` reads through a scalar after a loop. Its log is
+    well over 64 KiB and fits the working buffer.
+  - `refused_huge` does the same with a log that does not fit.
 
 ## Build
 

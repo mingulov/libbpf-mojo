@@ -172,7 +172,7 @@ struct lmb_object_options_v1 {
     struct lmb_span_v1 name;    /* 8, object name, copied */
     struct lmb_span_v1 custom_btf; /* 24, BTF path, copied */
     uint32_t log_level;         /* 40, 0 discard, 1 on failure, 2 always */
-    uint32_t flags;             /* 44, must be 0 */
+    uint32_t flags;             /* 44, LMB_OBJECT_LOG_KEEP_END or 0 */
     uint64_t log_capacity;      /* 48, per-program log cap, 0 none */
     uint64_t _reserved;         /* 56, must be 0 */
 };                              /* size 64, align 8 */
@@ -201,8 +201,32 @@ verifier log outgrows the working buffer, even on loads whose
 retained summary is short, so a small retention bound never
 fails the load by itself. Retention keeps the first
 `log_capacity` bytes of what the kernel wrote. A level above 0
-with capacity 0 attempts verbose loads
-but retains nothing. Garbage ELF fails here with a signed libbpf
+with capacity 0 retains nothing.
+
+Level 1 first loads each program without a log. Only a refused
+program is loaded again with one, so a valid program never fails
+because of its log. Level 2 asks for the log at once, and such a
+load fails with `-ENOSPC` when the log outgrows the working buffer.
+A refused program with a log that long also reports `-ENOSPC` in
+place of the verifier's code, at both levels.
+
+`flags` accepts one bit, since 0.4.0; any other bit is refused.
+`LMB_OBJECT_LOG_KEEP_END` (1) keeps the end of each log, where
+the verifier explains a refusal, instead of its start. With it:
+
+- the last `log_capacity` bytes are retained, starting at the first
+  line start among them, or at the first byte if no whole line fits;
+- `log_actual` is the number of bytes the kernel wrote, even when that
+  is more than the capacity or the working buffer. A log that outgrew
+  the working buffer keeps its end on Linux 6.4 or newer;
+- program info copies the end of the retained text by the same line
+  rule, sets every byte of the span after the text to zero, and sets
+  `log_truncated` when the copy lacks any of the `log_actual` bytes.
+
+The text itself has no zero byte, so its length in the span is the
+offset of the first zero, or the whole span.
+
+Garbage ELF fails here with a signed libbpf
 code, not at load: unlike v1 open (which copies without
 parsing), generic open must parse so that pre-load configuration
 can name programs.
@@ -242,7 +266,7 @@ struct lmb_program_info_v1 {
     uint32_t autoload;        /* 32, 0 disabled, 1 enabled */
     uint32_t _pad0;           /* 36, zeroed output */
     struct lmb_out_span_v1 log; /* 40, caller log storage */
-    uint64_t log_actual;      /* 56, full retained log bytes */
+    uint64_t log_actual;      /* 56, full retained log bytes; see flags */
     uint32_t log_truncated;   /* 64, 0 or 1 */
     uint32_t _reserved;       /* 68, zeroed output */
 };                            /* size 72, align 8 */
@@ -256,7 +280,9 @@ objects before and after load: metadata reflects current object
 state, and the log fields reflect the most recent load attempt
 (zero when none ran). The call copies `min(log_actual, log.len)`
 bytes; `log_truncated` is 1 exactly when `log_actual` exceeds the
-provided storage. `generation` exposes the object config
+provided storage. Objects opened with `LMB_OBJECT_LOG_KEEP_END`
+follow the rules in [object options](#object-options) instead.
+`generation` exposes the object config
 generation for owner-bound view validation (see below).
 
 ## Map info
@@ -600,7 +626,8 @@ pointers-before-state position.
 - `program_info`: caller header plus `log` span are inputs;
   validation failure leaves the whole struct unchanged.
   Success overwrites every field (pads and reserved read
-  zero). Log bytes copied are `min(log_actual, log.len)`.
+  zero). Log bytes copied are `min(log_actual, log.len)`, or
+  the end of the text with `LMB_OBJECT_LOG_KEEP_END`.
 - `map_info`: v1 geometry rules; validation failure leaves
   the struct unchanged. Unloaded objects report
   `BRIDGE`/`-EINVAL`.
@@ -773,8 +800,8 @@ zero-filled with `sz` set to the pinned `sizeof` (last
 fields `bpf_token_path` and `batch_size` respectively);
 truncated sizes are never passed. Object open sets the
 copied name, the copied BTF path, and the mapped log
-level (`0` requests no logging with retry-on-error,
-`1`/`2` request verbose loads), disables map pinning and
+level (`0`/`1` request no logging with retry-on-error,
+`2` requests verbose loads), disables map pinning and
 implicit BPF token derivation (empty token path; token
 operation is unsupported here), and leaves kconfig and
 relaxed maps unset. Verifier logs use fixed 1048576-byte
