@@ -83,7 +83,12 @@ int main(int argc, char **argv) {
     LMB_CHECK(lmb_last_error(&err) == 0 && err.operation == LMB_OP_NONE &&
                   err.domain == LMB_DOMAIN_NONE && err.code == 0 &&
                   err.msg_len == 0,
-              "error-initial", "initial record must be all zeros");
+              "error-initial", "initial record must name no error");
+    LMB_CHECK(err.abi_version == LMB_ABI_VERSION &&
+                  err.struct_size == sizeof(err) &&
+                  lmb_last_error(&err) == 0,
+              "error-initial-reuse",
+              "the same struct must work for the next call");
 
     /* Open validation matrix. */
     lmb_make_options(&o, "events", 4096);
