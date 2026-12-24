@@ -174,6 +174,8 @@ run_mojo() {
     export LMB_GENERIC_TESTFAKE_LIB="$generic_fake"
     export LMB_GENERIC_OBJECTONLY_LIB="$generic_older"
     export LMB_PROBE_FIXTURE="$ROOT/$BUILD_DIR/fixtures/probe_lifecycle.bpf.o"
+    export LMB_ATTACH_FIXTURE="$ROOT/$BUILD_DIR/fixtures/attach_targets.bpf.o"
+    export LMB_UPROBE_TARGET="$ROOT/$BUILD_DIR/uprobe_target"
     export LMB_GENERIC_EVENTS_FIXTURE="$ROOT/$BUILD_DIR/fixtures/generic_events.bpf.o"
     for variant in testfake no_events no_attach no_link_close no_buffer_open no_buffer_poll no_buffer_close no_buffer_stats; do
         path="$ROOT/$BUILD_DIR/liblmb_events_$variant.so"
