@@ -260,6 +260,10 @@ caller drains pending records with repeated calls.
   later failures report `written == 0` with `required` as documented
   per case.
 
+A call takes the records that are already in the ring before it waits, so
+a record submitted without a wakeup (`BPF_RB_NO_WAKEUP`) does not cost a
+timeout. It waits only when the ring gave it no record at all.
+
 `timeout_ms` is 0 for non-blocking, positive for a bounded wait, and -1 for
 an unbounded wait subject to signal interruption. Interrupted waits report
 `-EINTR` with `written == 0` and `required == 0`, distinctly from

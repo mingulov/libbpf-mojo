@@ -55,6 +55,11 @@ its retired parent.
 for one synchronous call; it never resizes it, retries, or retains its span.
 The native reader copies callback data into its owned staging slot.
 
+A poll takes records that are already in the ring before it waits. This
+includes records submitted with `BPF_RB_NO_WAKEUP`, for which the kernel
+sends no event. Such a record that arrives during a wait does not end it;
+the next poll returns it.
+
 Each successful poll returns at most one complete frame. A 16-byte payload
 requires 24 bytes: capacity 23 reports `is_short()`, `used=0`, `needed=24`,
 with the copied BRIDGE/-ENOSPC diagnostic and every destination byte preserved.

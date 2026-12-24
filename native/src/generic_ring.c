@@ -70,6 +70,18 @@ int32_t lmb_buffer_open_v1(struct lmb_object *object,
     *out = buffer; lmb_generic_clear(); return 0;
 }
 
+/* Bounded callback-visible malformed skip. DISCARD/BUSY behavior
+ * belongs to libbpf; this is not a wall-clock latency bound. */
+static int drain(struct lmb_buffer *buffer) {
+    for (unsigned i = 0; i < 64 && !buffer->stage_len; i++) {
+        int rc = ring_buffer__consume_n(buffer->rb, 1);
+        if (rc < 0) return fail(LMB_GENERIC_OP_BUFFER_POLL, LMB_GENERIC_DOMAIN_LIBBPF,
+                                rc, "ring consumption failed");
+        if (!rc) break;
+    }
+    return 0;
+}
+
 int32_t lmb_buffer_poll_v1(struct lmb_buffer *buffer, uint8_t *dst,
         uint64_t capacity, int32_t timeout_ms, uint64_t *used, uint64_t *needed) {
     const uint32_t op = LMB_GENERIC_OP_BUFFER_POLL;
@@ -84,23 +96,23 @@ int32_t lmb_buffer_poll_v1(struct lmb_buffer *buffer, uint8_t *dst,
         return fail(op, LMB_GENERIC_DOMAIN_BRIDGE, -EINVAL, "buffer is not open");
     *used = 0; *needed = 0;
     if (!buffer->stage_len) {
-        if (timeout_ms) {
+        /* Take what is already there. A record submitted without a wakeup
+         * never ends a wait. Skipped records also end the call. */
+        uint64_t received = buffer->received;
+        int rc = drain(buffer);
+        if (rc) return rc;
+        if (timeout_ms && buffer->received == received) {
             struct epoll_event event;
             int fd = ring_buffer__epoll_fd(buffer->rb);
             if (fd < 0) return fail(op, LMB_GENERIC_DOMAIN_LIBBPF, fd, "ring wait FD unavailable");
-            int rc = epoll_wait(fd, &event, 1, timeout_ms);
+            rc = epoll_wait(fd, &event, 1, timeout_ms);
             if (rc < 0) {
                 int code = errno ? -errno : -EIO;
                 return fail(op, LMB_GENERIC_DOMAIN_POSIX, code, "ring wait failed");
             }
             if (!rc) { lmb_generic_clear(); return 0; }
-        }
-        /* Bounded callback-visible malformed skip. DISCARD/BUSY behavior
-         * belongs to libbpf; this is not a wall-clock latency bound. */
-        for (unsigned i = 0; i < 64 && !buffer->stage_len; i++) {
-            int rc = ring_buffer__consume_n(buffer->rb, 1);
-            if (rc < 0) return fail(op, LMB_GENERIC_DOMAIN_LIBBPF, rc, "ring consumption failed");
-            if (!rc) break;
+            rc = drain(buffer);
+            if (rc) return rc;
         }
     }
     if (!buffer->stage_len) { lmb_generic_clear(); return 0; }
